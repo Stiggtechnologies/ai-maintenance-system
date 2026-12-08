@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "package-lock.json",
-  "lockfileSha256": "094c0411154bfb49f7f425bcf89a82cc79935015e6d87fedae65ee355554c201",
+  "lockfileSha256": "77e44a0edbcdaeaa1045c5660ba8086bc5a9574faf5086ce65fe8c02afaf77eb",
   "packageInstances": 406,
   "directProductionDependencies": 14,
   "directDevelopmentDependencies": 27,
@@ -1384,7 +1384,7 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "license": "MIT",
       "direct": "transitive",
       "packagePath": "node_modules/cross-spawn"

@@ -4,7 +4,7 @@ This inventory is generated deterministically from `package-lock.json` by
 `scripts/compliance/generate-license-inventory.mjs`. It is technical
 diligence evidence, not a legal opinion.
 
-- Lockfile SHA-256: `094c0411154bfb49f7f425bcf89a82cc79935015e6d87fedae65ee355554c201`
+- Lockfile SHA-256: `77e44a0edbcdaeaa1045c5660ba8086bc5a9574faf5086ce65fe8c02afaf77eb`
 - Package instances: **406**
 - Direct production dependencies: **14**
 - Direct development dependencies: **27**
