@@ -191,6 +191,10 @@ export function DecisionCaseSpine({
   const [selectedAuthorityId, setSelectedAuthorityId] = useState("");
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [approvalReason, setApprovalReason] = useState("");
+  const [reviewerDraft, setReviewerDraft] = useState<{ caseId: string; email: string } | null>(null);
+  const reviewerEmail = reviewerDraft?.caseId === decisionCase.id
+    ? reviewerDraft.email
+    : decisionCase.requiredPerson?.email ?? "";
   const [inviteBusy, setInviteBusy] = useState(false);
   const [selectedEvidenceFile, setSelectedEvidenceFile] = useState<File | null>(
     null,
@@ -589,16 +593,18 @@ export function DecisionCaseSpine({
     setInviteBusy(true);
     setError(null);
     try {
-      const recipient = decisionCase.requiredPerson;
-      if (!recipient?.email) {
+      const email = reviewerEmail.trim();
+      if (!email) {
         throw new Error(
-          "Record a tenant authority-directory person with a work email before sending.",
+          "Enter the reviewer’s work email before sending.",
         );
       }
       const receipt = await sendDecisionCaseInvitation({
         decisionCaseId: decisionCase.id,
-        name: recipient.name,
-        email: recipient.email,
+        name: decisionCase.requiredPerson?.email?.toLowerCase() === email.toLowerCase()
+          ? decisionCase.requiredPerson.name
+          : "",
+        email,
       });
       setDecisionCase(applyInvitationDelivery(decisionCase, receipt));
     } catch (caught) {
@@ -1559,20 +1565,34 @@ export function DecisionCaseSpine({
           This binds a real tenant profile to the case. It does not send or
           claim an email or workspace invitation.
         </p>
-        <button
-          type="button"
-          data-testid="spine-send-invite"
-          disabled={
-            inviteBusy ||
-            !canSendWorkspaceInvite ||
-            !decisionCase.requiredPerson?.email ||
-            !isPersistedDecisionCase(decisionCase.id)
-          }
-          className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
-          onClick={() => void sendInvite()}
-        >
-          {inviteBusy ? "Working…" : "Send secure workspace invitation"}
-        </button>
+        <form onSubmit={(event) => { event.preventDefault(); void sendInvite(); }}>
+          {canSendWorkspaceInvite && (
+            <label className="mt-3 block text-xs text-slate-300">
+              Reviewer’s work email
+              <input
+                type="email"
+                maxLength={320}
+                value={reviewerEmail}
+                placeholder="name@company.com"
+                onChange={(event) => setReviewerDraft({ caseId: decisionCase.id, email: event.target.value })}
+                className="mt-1 w-full rounded-lg border border-white/10 bg-[#080c10] px-3 py-2 text-sm text-white"
+              />
+            </label>
+          )}
+          <button
+            type="submit"
+            data-testid="spine-send-invite"
+            disabled={
+              inviteBusy ||
+              !canSendWorkspaceInvite ||
+              !reviewerEmail.trim() ||
+              !isPersistedDecisionCase(decisionCase.id)
+            }
+            className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
+          >
+            {inviteBusy ? "Working…" : "Send secure workspace invitation"}
+          </button>
+        </form>
         <button
           type="button"
           data-testid="spine-refresh-invite"
@@ -1593,7 +1613,7 @@ export function DecisionCaseSpine({
             className="mt-3 rounded-xl border border-white/10 px-3 py-2"
           >
             <p className="text-xs font-semibold text-white">
-              Status · {decisionCase.invitation.status.replaceAll("_", " ")}
+              {decisionCase.invitation.email} · {decisionCase.invitation.status.replaceAll("_", " ")}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-300">
               {decisionCase.invitation.detail}

@@ -1091,6 +1091,7 @@ export function applyInvitationDelivery(
   const previous = decisionCase.invitation;
   const changed =
     !previous ||
+    previous.email !== invitation.email ||
     previous.status !== invitation.status ||
     previous.detail !== invitation.detail;
   const label = invitation.name || invitation.email;
@@ -1111,7 +1112,7 @@ export function applyInvitationDelivery(
     invitation,
     updatedAt: invitation.lastCheckedAt,
     approvals: decisionCase.approvals.map((item) =>
-      item.id === "required-approver"
+      item.id === "required-approver" && decisionCase.requiredPerson?.email?.toLowerCase() === invitation.email.toLowerCase()
         ? {
             ...item,
             responsibility: `${item.role} · workspace invitation ${invitation.status.replaceAll("_", " ")} · authority still requires verification`,
