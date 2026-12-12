@@ -869,6 +869,18 @@ export function DecisionCaseSpine({
         <p className="mt-3 text-xs leading-relaxed text-amber-100/90">
           {lineage.honesty}
         </p>
+        {decisionCase.evidence
+          .filter((item) => item.persistence === "embedded" && item.finding)
+          .map((item) => (
+            <details key={item.id} className="mt-3 text-xs text-slate-200">
+              <summary className="cursor-pointer">
+                Review supplied excerpt · {item.title}
+              </summary>
+              <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-[#080c10] p-3">
+                {item.finding}
+              </pre>
+            </details>
+          ))}
       </section>
 
       <section
