@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
 
-test("asset register import preserves 510 assets and resolves the last source tag after reload", async ({ page }) => {
+test("asset register import preserves 510 assets and resolves the last source tag after reload", async ({ page, browser }) => {
   assertLocalBackend();
   test.setTimeout(180_000);
   const prefix = "Synthetic fleet " + Date.now();
@@ -35,6 +35,17 @@ test("asset register import preserves 510 assets and resolves the last source ta
   await expect(page.getByRole("heading", { name: "Go-live gate — " + last.name })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Go-live gate — " + last.name })).toBeVisible();
+
+  const freshBrowser = await browser.newContext();
+  try {
+    const returningUser = await freshBrowser.newPage();
+    await returningUser.goto(page.url());
+    await returningUser.getByRole("link", { name: /Customer workspace.*Sign in/i }).click();
+    await signIn(returningUser, ADMIN, false);
+    await expect(returningUser.getByRole("heading", { name: "Go-live gate — " + last.name })).toBeVisible();
+  } finally {
+    await freshBrowser.close();
+  }
 
   await page.goto("/pilot/reliability");
   await page.getByRole("button", { name: "Data Room", exact: true }).click();

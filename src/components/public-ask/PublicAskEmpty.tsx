@@ -45,6 +45,7 @@ type PublicAskEmptyProps = {
   attachmentState?: ReactNode;
   onSelectIntent: (intent: PublicAskIntent) => void;
   search?: string;
+  workspaceSignInHref?: string;
 };
 
 export function PublicAskEmpty({
@@ -52,6 +53,7 @@ export function PublicAskEmpty({
   attachmentInputs,
   attachmentState,
   onSelectIntent,
+  workspaceSignInHref,
   search = typeof window === "undefined" ? "" : window.location.search,
 }: PublicAskEmptyProps) {
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -225,7 +227,7 @@ export function PublicAskEmpty({
           </a>
           <a
             className="bolt-capability-card is-action"
-            href={`/signin?returnTo=${encodeURIComponent(publicJourneyPath("/", search))}`}
+            href={workspaceSignInHref ?? `/signin?returnTo=${encodeURIComponent(publicJourneyPath("/", search))}`}
           >
             <span className="bolt-capability-icon">
               <LogIn size={15} />

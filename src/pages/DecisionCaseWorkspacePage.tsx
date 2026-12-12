@@ -268,8 +268,10 @@ function exportDecisionRecord(active: DecisionCase, publicMode: boolean) {
 
 export function DecisionCaseWorkspacePage({
   publicMode = false,
+  preserveWorkspaceDestination = false,
 }: {
   publicMode?: boolean;
+  preserveWorkspaceDestination?: boolean;
 }) {
   const { caseId, capabilityId } = useParams<{
     caseId?: string;
@@ -1573,6 +1575,7 @@ export function DecisionCaseWorkspacePage({
         {emptyConversation ? (
           <PublicAskEmpty
             askBar={publicAskBar}
+            workspaceSignInHref={preserveWorkspaceDestination ? signInHref : undefined}
             search={location.search}
             onSelectIntent={tryPublicIntent}
             attachmentInputs={

@@ -125,12 +125,12 @@ import {
   type AuthPage as Page,
 } from "./lib/auth-page";
 
-function PublicCopilotExperience() {
+function PublicCopilotExperience({ preserveWorkspaceDestination = false }: { preserveWorkspaceDestination?: boolean }) {
   useEffect(() => {
     document.title = "SyncAI | Governed Engineering Intelligence";
   }, []);
 
-  return <DecisionCaseWorkspacePage publicMode />;
+  return <DecisionCaseWorkspacePage publicMode preserveWorkspaceDestination={preserveWorkspaceDestination} />;
 }
 
 function DemoPathRedirect() {
@@ -391,7 +391,7 @@ function ApplicationRoutes() {
             <AnimatePresence mode="wait">
               {currentPage === "demo" && !isAuthenticated && (
                 <motion.div key="demo" {...pageTransition}>
-                  <PublicCopilotExperience />
+                  <PublicCopilotExperience preserveWorkspaceDestination />
                 </motion.div>
               )}
               {currentPage === "signin" && (
