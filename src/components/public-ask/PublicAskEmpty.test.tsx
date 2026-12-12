@@ -164,6 +164,8 @@ describe("PublicAskEmpty", () => {
         name: /scope the right first decision/i,
       }),
     ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Arrange a meeting with Orville" }))
+      .toHaveAttribute("href", "https://syncai.ca/contact#book");
   });
 });
 
