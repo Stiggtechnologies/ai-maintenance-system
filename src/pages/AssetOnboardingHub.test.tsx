@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AssetOnboardingHub } from "./AssetOnboardingHub";
@@ -26,7 +27,7 @@ it("opens a later asset by its imported tag without carrying over the previous a
     if (id === "0") return { ready: true, required: 1, satisfied: 1, missing: [] };
     return new Promise(() => {});
   });
-  render(<AssetOnboardingHub />);
+  render(<MemoryRouter><AssetOnboardingHub /></MemoryRouter>);
   await screen.findByText(/ready for SME approval/);
   expect(screen.getByTestId("approve-golive")).toBeEnabled();
   expect(screen.queryByRole("button", { name: /Pump 50/ })).toBeNull();

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, MapPin, Tag } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { listAssetConditionReadings } from "../services/conditionStateService";
@@ -152,6 +152,9 @@ export function AssetDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <Link to={"/onboarding?asset=" + encodeURIComponent(asset.id)} className="text-sm text-teal-300 underline">
+              Open onboarding checklist
+            </Link>
             {latestHealth && (
               <div className="px-3 py-1 rounded-lg text-sm font-medium bg-[#1A2030] text-slate-200 border border-industrial-border">
                 {latestHealth.sensor_name ?? "Reading"}: {latestHealth.value}

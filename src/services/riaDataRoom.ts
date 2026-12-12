@@ -19,6 +19,7 @@
  * reason. The distinction is the specification's, and it is why the readiness
  * shown to a customer cannot be produced by an upload.
  */
+import { assetNameOrTagFilter } from "../lib/asset-register-search";
 import { supabase } from "../lib/supabase";
 import { parseCSV, profileColumns } from "../lib/fleet-import";
 
@@ -536,13 +537,7 @@ export async function loadCanonicalAssets(search = "", page = 0) {
   let query = supabase.from("assets").select("id,name,tag,asset_tag");
   const term = search.trim();
   if (term) {
-    // Quote the regex as a PostgREST filter value after escaping literal text.
-    const literal = JSON.stringify(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    query = query.or(
-      ["name", "tag", "asset_tag"]
-        .map((key) => key + ".imatch." + literal)
-        .join(","),
-    );
+    query = query.or(assetNameOrTagFilter(term));
   }
   const start = page * ASSET_PAGE_SIZE;
   const { data, error } = await query

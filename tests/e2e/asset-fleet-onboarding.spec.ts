@@ -28,6 +28,14 @@ test("asset register import preserves 510 assets and resolves the last source ta
   await onboardingAsset.click();
   await expect(page.getByText("Go-live gate — " + last.name, { exact: true })).toBeVisible();
 
+  await page.goto("/assets");
+  await page.getByPlaceholder("Search assets by name or tag...").fill(last.tag);
+  await page.getByRole("heading", { name: last.name, exact: true }).click();
+  await page.getByRole("link", { name: "Open onboarding checklist" }).click();
+  await expect(page.getByRole("heading", { name: "Go-live gate — " + last.name })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Go-live gate — " + last.name })).toBeVisible();
+
   await page.goto("/pilot/reliability");
   await page.getByRole("button", { name: "Data Room", exact: true }).click();
   await page.getByRole("searchbox", { name: "Find asset by name or tag" }).fill(last.tag);

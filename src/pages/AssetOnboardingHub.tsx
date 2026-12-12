@@ -6,6 +6,7 @@
  * found nor deduced to the human-in-the-loop queue on this page. Go-live is
  * gated on the Section-21 minimum data set plus explicit SME approval.
  */
+import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { FleetHistoryImport } from "../components/FleetHistoryImport";
 import { ScopingAnalysis } from "../components/ScopingAnalysis";
@@ -155,16 +156,15 @@ export function AssetOnboardingHub() {
   const overview = useAsyncData(getOnboardingOverview);
   const [assetSearch, setAssetSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(30);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get("asset");
+  const selected = requestedId
+    ? overview.data?.find(entry => entry.asset_id === requestedId)
+    : overview.data?.[0];
+  const selectedId = selected?.asset_id ?? null;
   const [openSections, setOpenSections] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!selectedId && overview.data && overview.data.length > 0) {
-      setSelectedId(overview.data[0].asset_id);
-    }
-  }, [overview.data, selectedId]);
 
   const checklist = useAsyncData(
     () =>
@@ -184,8 +184,6 @@ export function AssetOnboardingHub() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const selected =
-    overview.data?.find((o) => o.asset_id === selectedId) ?? null;
   const selectedItems = useMemo(
     () => (checklist.data ?? []).filter(item => item.asset_id === selectedId),
     [checklist.data, selectedId],
@@ -293,6 +291,7 @@ export function AssetOnboardingHub() {
     return (
       <div className="space-y-6 p-6" data-testid="onboarding-hub">
         <EmptyState message="No assets in onboarding yet — add an asset to the register and it will onboard itself automatically, or import a fleet's history below." />
+        <Link to="/assets" className="inline-block text-teal-300 underline">Open asset register</Link>
         <ScopingAnalysis />
         <FleetHistoryImport />
       </div>
@@ -390,7 +389,11 @@ export function AssetOnboardingHub() {
           {matchingAssets.slice(0, visibleCount).map((entry) => (
             <button
               key={entry.asset_id}
-              onClick={() => setSelectedId(entry.asset_id)}
+              onClick={() => setParams(previous => {
+                const updated = new URLSearchParams(previous);
+                updated.set("asset", entry.asset_id);
+                return updated;
+              })}
               aria-pressed={entry.asset_id === selectedId}
               className={`w-full rounded-xl border p-4 text-left transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-300 ${
                 entry.asset_id === selectedId
@@ -443,6 +446,9 @@ export function AssetOnboardingHub() {
         </div>
 
         {/* Detail */}
+        {requestedId && !selected && (
+          <p role="status">This asset has no onboarding checklist in this workspace. Select an asset from the list.</p>
+        )}
         {selected && (
           <div className="space-y-4">
             {/* Go-live gate */}

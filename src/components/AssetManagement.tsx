@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { Upload, Search, Package, MapPin, ChevronRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { CSVImportWizard } from "./CSVImportWizard";
 import { supabase } from "../lib/supabase";
+import { assetNameOrTagFilter } from "../lib/asset-register-search";
 import { platformService } from "../services/platform";
 import { PageHeader } from "./ui";
 
@@ -38,66 +39,62 @@ const criticalityDot: Record<string, string> = {
   low: "bg-slate-500",
 };
 
+const PAGE_SIZE = 50;
+
 export function AssetManagement() {
-  const navigate = useNavigate();
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
 
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
   useEffect(() => {
-    loadAssets();
-  }, []);
-
-  const loadAssets = async () => {
-    try {
-      const userContext = await platformService.getCurrentUserContext();
-      if (!userContext) {
-        setLoading(false);
-        return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    async function loadPage() {
+      try {
+        const context = await platformService.getCurrentUserContext();
+        if (!context) throw new Error("Workspace access is required to load the asset register.");
+        let query = supabase.from("assets")
+          .select("*, asset_classes(name), asset_locations(name), sites(name)", { count: "exact" })
+          .eq("organization_id", context.organization_id);
+        if (filterStatus !== "all") query = query.eq("status", filterStatus);
+        const term = searchTerm.trim();
+        if (term) query = query.or(assetNameOrTagFilter(term));
+        const start = page * PAGE_SIZE;
+        const result = await query.order("name").order("id")
+          .range(start, start + PAGE_SIZE - 1).abortSignal(controller.signal);
+        if (result.error) throw new Error("The asset register could not be loaded.");
+        if (controller.signal.aborted) return;
+        const count = result.count ?? 0;
+        if (page > 0 && start >= count) setPage(Math.max(0, Math.ceil(count / PAGE_SIZE) - 1));
+        setAssets(result.data ?? []);
+        setTotal(count);
+      } catch (reason) {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The asset register could not be loaded.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-
-      const { data } = await supabase
-        .from("assets")
-        .select("*, asset_classes(name), asset_locations(name), sites(name)")
-        .eq("organization_id", userContext.organization_id)
-        .order("name");
-
-      if (data) setAssets(data);
-    } catch (error) {
-      console.error("Error loading assets:", error);
-    } finally {
-      setLoading(false);
     }
-  };
-
-  const filtered = assets.filter((a) => {
-    if (filterStatus !== "all" && a.status !== filterStatus) return false;
-    if (
-      searchTerm &&
-      !a.name.toLowerCase().includes(searchTerm.toLowerCase()) &&
-      !a.asset_tag?.toLowerCase().includes(searchTerm.toLowerCase()) &&
-      !a.tag?.toLowerCase().includes(searchTerm.toLowerCase())
-    )
-      return false;
-    return true;
-  });
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-slate-400 pulse-live">Loading assets...</div>
-      </div>
-    );
-  }
+    const timer = window.setTimeout(() => void loadPage(), searchTerm.trim() ? 150 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [filterStatus, searchTerm, page, revision]);
 
   return (
     <div className="space-y-6 relative z-10">
       <PageHeader
         icon={Package}
         title="Asset Management"
-        subtitle={`${assets.length} assets registered`}
+        subtitle={loading ? "Loading assets…" : error ? "Asset register" : `${total} ${searchTerm.trim() || filterStatus !== "all" ? "matching assets" : "assets registered"}`}
         actions={
           <button
             onClick={() => setShowImportWizard(true)}
@@ -119,13 +116,13 @@ export function AssetManagement() {
             type="text"
             placeholder="Search assets by name or tag..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }}
             className="w-full pl-9 pr-4 py-2.5 bg-white/4 border border-white/6 rounded-lg text-sm text-industrial-text placeholder-slate-500 focus:outline-hidden focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500/30 transition-colors"
           />
         </div>
         <select
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(e) => { setFilterStatus(e.target.value); setPage(0); }}
           className="px-3 py-2.5 bg-white/4 border border-white/6 rounded-lg text-sm text-industrial-text focus:outline-hidden focus:ring-2 focus:ring-teal-500/40"
         >
           <option value="all">All Statuses</option>
@@ -137,23 +134,25 @@ export function AssetManagement() {
       </div>
 
       {/* Asset Grid */}
-      {filtered.length === 0 ? (
+      {loading ? <p role="status">Loading asset register…</p> : error ? (
+        <div role="alert">{error} <button onClick={() => setRevision(value => value + 1)}>Retry</button></div>
+      ) : assets.length === 0 ? (
         <div className="glass border border-white/6 rounded-xl text-center py-16">
           <Package size={48} className="mx-auto mb-3 text-slate-400" />
           <p className="text-slate-400">
-            No assets found. Import assets using CSV to get started.
+            {searchTerm.trim() || filterStatus !== "all" ? "No assets match these filters." : "Import assets using CSV to get started."}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((asset) => {
+          {assets.map((asset) => {
             const tag = asset.asset_tag || asset.tag;
             const className = asset.asset_classes?.name || asset.asset_class;
             const location = asset.asset_locations?.name || asset.area;
             return (
-              <div
+              <Link
                 key={asset.id}
-                onClick={() => navigate(`/assets/${asset.id}`)}
+                to={"/assets/" + encodeURIComponent(asset.id)}
                 className="glass border border-white/6 rounded-xl p-5 cursor-pointer transition-all duration-300 hover:border-teal-500/30 hover:shadow-[0_0_20px_rgba(20,184,166,0.06)] group"
               >
                 <div className="flex items-start justify-between mb-3">
@@ -228,18 +227,26 @@ export function AssetManagement() {
                     </div>
                   )}
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>
       )}
 
+      {!loading && !error && total > PAGE_SIZE && (
+        <nav aria-label="Asset register pages" className="flex items-center gap-4 text-sm">
+          <button disabled={page === 0} onClick={() => setPage(value => value - 1)}>Previous</button>
+          <span>{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}</span>
+          <button disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage(value => value + 1)}>Next</button>
+        </nav>
+      )}
       {showImportWizard && (
         <CSVImportWizard
           onClose={() => setShowImportWizard(false)}
           onComplete={() => {
             setShowImportWizard(false);
-            loadAssets();
+            setPage(0);
+            setRevision(value => value + 1);
           }}
         />
       )}
