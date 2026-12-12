@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
 
 /**
  * First Decision Journey (#575) — the 24-step acceptance contract in
@@ -15,7 +16,6 @@ import { test, expect, type Browser, type BrowserContext, type Page } from "@pla
  */
 
 const DEMO = { email: "demo@syncai.ca", password: "Demo123!@#" }; // reliability_engineer
-const ADMIN = { email: "admin@syncai.ca", password: "Admin123!@#", name: "Avery Cole" }; // admin, same tenant
 const FOREIGN = { email: "fdj-foreign@syncai.ca", password: "Journey123!@#" }; // admin, other tenant (CI fixture)
 
 const QUESTION = "Synthetic journey: should the next pump inspection move earlier given the latest field note?";
@@ -25,21 +25,6 @@ const EXPECTED = "Synthetic expected result: inspection completed and finding re
 const ACTUAL = "Synthetic measured result: inspection completed, finding recorded by the verification owner";
 
 test.describe.configure({ mode: "serial" });
-
-function assertLocalBackend() {
-  const backend = new URL(process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321");
-  expect(["localhost", "127.0.0.1", "[::1]"]).toContain(backend.hostname);
-}
-
-async function signIn(page: Page, who: { email: string; password: string }, navigate = true) {
-  if (navigate && !new URL(page.url()).pathname.startsWith("/signin")) await page.goto("/signin");
-  const email = page.getByRole("textbox", { name: /work email/i });
-  await expect(email).toBeVisible({ timeout: 20_000 });
-  await email.fill(who.email);
-  await page.locator('input[type="password"]').fill(who.password);
-  await page.getByRole("button", { name: /access syncai/i }).click();
-  await expect(page).not.toHaveURL(/\/signin/, { timeout: 30_000 });
-}
 
 async function openCase(page: Page, caseId: string) {
   await page.goto(`/get-started?case=${caseId}&industry=mining&view=evaluation`);
@@ -383,49 +368,4 @@ test.fixme("15 — approved source mappings for the selected site, asset and com
 test.fixme("20 — invitation submitted, delivered, accepted and active states (refusal paths are witnessed above)", () => {
   // Sending requires an AAL2 administrator session and a mail provider; the
   // local stack has neither, and delivery must not be simulated.
-});
-
-test("asset register import preserves 510 assets and resolves the last source tag after reload", async ({ page }) => {
-  assertLocalBackend();
-  test.setTimeout(180_000);
-  const prefix = "Synthetic fleet " + Date.now();
-  const assets = Array.from({ length: 510 }, (_, index) => ({
-    name: prefix + " unit " + String(index + 1).padStart(3, "0"),
-    tag: prefix + "_[" + (index + 1) + "]",
-  }));
-  const csv = ["name,tag", ...assets.map(asset => asset.name + "," + asset.tag)].join("\n");
-  const last = assets[assets.length - 1];
-
-  await signIn(page, ADMIN);
-  await page.goto("/assets");
-  await page.getByRole("button", { name: "Import CSV" }).click();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "synthetic-fleet.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
-  });
-  await page.getByRole("button", { name: "Import Assets", exact: true }).click();
-  await expect(page.getByText("510 assets imported", { exact: true })).toBeVisible({ timeout: 100_000 });
-
-  await page.goto("/onboarding");
-  await page.getByRole("searchbox", { name: "Find onboarding asset by name or tag" }).fill(last.tag);
-  const onboardingAsset = page.getByTestId("onboarding-asset-list").getByRole("button", { name: new RegExp(last.name) });
-  await expect(onboardingAsset).toContainText(last.tag);
-  await onboardingAsset.click();
-  await expect(page.getByText("Go-live gate — " + last.name, { exact: true })).toBeVisible();
-
-  await page.goto("/pilot/reliability");
-  await page.getByRole("button", { name: "Data Room", exact: true }).click();
-  await page.getByRole("searchbox", { name: "Find asset by name or tag" }).fill(last.tag);
-  const selector = page.getByLabel("Canonical asset", { exact: true });
-  const label = last.tag + " — " + last.name;
-  await expect(selector.getByRole("option", { name: label, exact: true })).toHaveCount(1);
-  await selector.selectOption({ label });
-  const legacyTag = "Legacy " + last.tag;
-  await page.getByLabel("Alias source system").fill("Synthetic maintenance history");
-  await page.getByLabel("Source alias", { exact: true }).fill(legacyTag);
-  await page.getByRole("button", { name: "Map alias" }).click();
-  const resolved = page.locator('[data-testid^="alias-"]').filter({ hasText: legacyTag }).getByText("resolved", { exact: true });
-  await expect(resolved).toBeVisible();
-  await page.reload();
-  await page.getByRole("button", { name: "Data Room", exact: true }).click();
-  await expect(resolved).toBeVisible();
 });

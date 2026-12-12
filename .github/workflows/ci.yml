@@ -848,7 +848,7 @@ jobs:
             -f scripts/tests/first-decision-journey-browser-fixture.sql
 
       - name: Golden-path E2E (login → evidence → scenarios → approve → verify)
-        run: npx playwright test tests/e2e/golden-path.spec.ts tests/e2e/material-commercial-thread.spec.ts tests/e2e/project-fracas.spec.ts tests/e2e/time-synchronization-assurance.spec.ts tests/e2e/sync-context.spec.ts tests/e2e/covariate-survival.spec.ts tests/e2e/asset-service-level-governance.spec.ts tests/e2e/first-decision-journey.spec.ts
+        run: npx playwright test tests/e2e/golden-path.spec.ts tests/e2e/material-commercial-thread.spec.ts tests/e2e/project-fracas.spec.ts tests/e2e/time-synchronization-assurance.spec.ts tests/e2e/sync-context.spec.ts tests/e2e/covariate-survival.spec.ts tests/e2e/asset-service-level-governance.spec.ts tests/e2e/first-decision-journey.spec.ts tests/e2e/asset-fleet-onboarding.spec.ts
 
       - name: Upload Playwright artifacts
         if: always()
