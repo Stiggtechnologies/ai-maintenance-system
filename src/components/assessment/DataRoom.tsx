@@ -76,7 +76,9 @@ const READINESS_MEANING: Record<Readiness, string> = {
 
 function percent(share: number | null): string {
   if (share === null) return "no such column";
-  return `${Math.round(share * 100)}%`;
+  if (share > 0 && share < 0.00001) return "<0.001%";
+  if (share < 1 && share > 0.99999) return ">99.999%";
+  return share.toLocaleString(undefined, { style: "percent", maximumFractionDigits: 3 });
 }
 
 function SlotCard({
@@ -224,7 +226,7 @@ function SlotCard({
               <ul className="mt-2 space-y-1">
                 {source.dq_exceptions.map((exception, index) => (
                   <li key={index} className="text-xs text-slate-400">
-                    {exception.rows?.toLocaleString() ?? "?"} rows —{" "}
+                    {exception.rows?.toLocaleString() ?? "?"} {exception.rows === 1 ? "row" : "rows"} —{" "}
                     {exception.reason ?? "unstated"}
                   </li>
                 ))}

@@ -336,7 +336,7 @@ describe("what arrived is described by measurement", () => {
     );
     const card = screen.getByTestId("source-src-1");
     expect(card.textContent).toContain("21,894 rows");
-    expect(card.textContent).toContain("98%");
+    expect(card.textContent).toContain("98.2%");
     expect(card.textContent).toContain("2024-07-01");
     // The rejects surface. A rejection nobody sees is a dropped row.
     expect(card.textContent).toContain("15,108 rows");
