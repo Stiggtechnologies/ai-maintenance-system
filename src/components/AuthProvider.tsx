@@ -37,54 +37,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const {
-          data: { session: currentSession },
-        } = await supabase.auth.getSession();
-        setSession(currentSession);
-        setUser(currentSession?.user ?? null);
+    let revision = 0;
+    let profileTimer: ReturnType<typeof setTimeout>;
+    let activeUserId: string | undefined;
 
-        if (currentSession?.user) {
-          await loadProfile(currentSession.user.id);
-        }
-      } catch (error) {
-        console.error("Auth session error:", error);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      const current = ++revision;
+      clearTimeout(profileTimer);
+      const userId = nextSession?.user.id;
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
+      if (activeUserId !== userId) {
+        setProfile(null);
+        setLoading(Boolean(userId));
       }
-
-      setLoading(false);
-
-      const {
-        data: { subscription },
-      } = supabase.auth.onAuthStateChange(async (event, newSession) => {
-        setSession(newSession);
-        setUser(newSession?.user ?? null);
-
-        if (newSession?.user) {
-          await loadProfile(newSession.user.id);
-          if (event === "SIGNED_IN") {
-            void recordSecurityEvent("sign_in", "Signed in");
-          }
-        } else {
-          setProfile(null);
+      activeUserId = userId;
+      if (!userId) {
+        setLoading(false);
+        return;
+      }
+      // Auth listeners run under the session lock. Read the profile after it is released.
+      profileTimer = setTimeout(async () => {
+        try {
+          const { data, error } = await supabase.from("user_profiles").select("*").eq("id", userId).maybeSingle();
+          if (current !== revision) return;
+          if (error) throw error;
+          setProfile(data);
+          if (event === "SIGNED_IN") void recordSecurityEvent("sign_in", "Signed in");
+        } catch (error) {
+          if (current === revision) console.error("Auth profile error:", error);
+        } finally {
+          if (current === revision) setLoading(false);
         }
-      });
-
-      return () => subscription.unsubscribe();
-    })();
+      }, 0);
+    });
+    return () => {
+      ++revision;
+      clearTimeout(profileTimer);
+      subscription.unsubscribe();
+    };
   }, []);
-
-  const loadProfile = async (userId: string) => {
-    const { data } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (data) {
-      setProfile(data);
-    }
-  };
 
   const signIn = async (email: string, password: string) => {
     const { error: signInError } = await supabase.auth.signInWithPassword({

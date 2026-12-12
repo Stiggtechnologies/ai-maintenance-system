@@ -190,41 +190,32 @@ function ApplicationRoutes() {
   };
 
   useEffect(() => {
-    supabase.auth
-      .getSession()
-      .then(async ({ data: { session } }) => {
-        const workspaceAuthorized = session
-          ? await hasWorkspaceMembership(session.user.id)
-          : false;
-        setIsAuthenticated(workspaceAuthorized);
-        if (workspaceAuthorized) {
-          setCurrentPage("app");
-          setSignInApproved(true);
-        }
+    let revision = 0;
+    let authorizationTimer: ReturnType<typeof setTimeout>;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const current = ++revision;
+      clearTimeout(authorizationTimer);
+      if (!session) {
+        setIsAuthenticated(false);
+        setCurrentPage(page => pageAfterWorkspaceAuthorization(page, false));
+        setSignInApproved(false);
         setLoading(false);
-      })
-      .catch(() => {
+        return;
+      }
+      authorizationTimer = setTimeout(async () => {
+        const authorized = await hasWorkspaceMembership(session.user.id);
+        if (current !== revision) return;
+        setIsAuthenticated(authorized);
+        setCurrentPage(page => pageAfterWorkspaceAuthorization(page, authorized));
+        if (!authorized || event === "INITIAL_SESSION") setSignInApproved(authorized);
         setLoading(false);
-      });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void (async () => {
-        const workspaceAuthorized = session
-          ? await hasWorkspaceMembership(session.user.id)
-          : false;
-        setIsAuthenticated(workspaceAuthorized);
-        setCurrentPage((page) =>
-          pageAfterWorkspaceAuthorization(page, workspaceAuthorized),
-        );
-        if (!workspaceAuthorized) {
-          setSignInApproved(false);
-        }
-      })();
+      }, 0);
     });
-
-    return () => subscription.unsubscribe();
+    return () => {
+      ++revision;
+      clearTimeout(authorizationTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const handleAuthSuccess = async () => {
