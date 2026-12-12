@@ -46,7 +46,10 @@ import {
 import type { RiaFindingEvidence } from "../../services/riaAssessment";
 
 interface DataRoomProps {
-  citation?: Pick<RiaFindingEvidence, "data_source_id" | "record_reference"> | null;
+  citation?: Pick<
+    RiaFindingEvidence,
+    "data_source_id" | "record_reference"
+  > | null;
   assessmentId: string;
   organizationId: string;
   /** Menu-level affordance only. The database is the boundary. */
@@ -78,7 +81,10 @@ function percent(share: number | null): string {
   if (share === null) return "no such column";
   if (share > 0 && share < 0.00001) return "<0.001%";
   if (share < 1 && share > 0.99999) return ">99.999%";
-  return share.toLocaleString(undefined, { style: "percent", maximumFractionDigits: 3 });
+  return share.toLocaleString(undefined, {
+    style: "percent",
+    maximumFractionDigits: 3,
+  });
 }
 
 function SlotCard({
@@ -226,7 +232,8 @@ function SlotCard({
               <ul className="mt-2 space-y-1">
                 {source.dq_exceptions.map((exception, index) => (
                   <li key={index} className="text-xs text-slate-400">
-                    {exception.rows?.toLocaleString() ?? "?"} {exception.rows === 1 ? "row" : "rows"} —{" "}
+                    {exception.rows?.toLocaleString() ?? "?"}{" "}
+                    {exception.rows === 1 ? "row" : "rows"} —{" "}
                     {exception.reason ?? "unstated"}
                   </li>
                 ))}
@@ -458,12 +465,10 @@ function ClarificationQueue({
 
 function AliasMap({
   aliases,
-  assets,
   canEdit,
   onAdd,
 }: {
   aliases: DataRoomState["aliases"];
-  assets: Array<{ id: string; name: string; tag: string | null }>;
   canEdit: boolean;
   onAdd: (
     system: string,
@@ -476,6 +481,39 @@ function AliasMap({
   const [alias, setAlias] = useState("");
   const [canonical, setCanonical] = useState("");
   const [assetId, setAssetId] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<Awaited<
+    ReturnType<typeof loadCanonicalAssets>
+  > | null>(null);
+  const [lookupError, setLookupError] = useState("");
+
+  useEffect(() => {
+    if (!canEdit) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const next = await loadCanonicalAssets(search, page);
+        if (active) setResult(next);
+      } catch {
+        if (active) setLookupError("Could not load the asset register.");
+      }
+    };
+    const timer = window.setTimeout(load, search ? 200 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [canEdit, search, page]);
+
+  function changeLookup(term: string, nextPage: number) {
+    setAssetId("");
+    setResult(null);
+    setLookupError("");
+    setSearch(term);
+    setPage(nextPage);
+  }
 
   return (
     <section className="mt-8" aria-labelledby="alias-heading">
@@ -540,19 +578,55 @@ function AliasMap({
             free-text ref is the fallback for an asset the register does not
             hold yet, not the primary path.
           */}
-          <select
-            aria-label="Canonical asset"
-            value={assetId}
-            onChange={(event) => setAssetId(event.target.value)}
-            className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
-          >
-            <option value="">Canonical asset…</option>
-            {assets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.tag ? `${asset.tag} — ${asset.name}` : asset.name}
-              </option>
-            ))}
-          </select>
+          <div>
+            <input
+              type="search"
+              aria-label="Find asset by name or tag"
+              placeholder="Find asset by name or tag"
+              value={search}
+              onChange={(e) => changeLookup(e.target.value, 0)}
+              className="mb-2 w-full rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
+            />
+            <select
+              aria-label="Canonical asset"
+              value={assetId}
+              onChange={(event) => setAssetId(event.target.value)}
+              className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
+            >
+              <option value="">Canonical asset…</option>
+              {result?.assets.map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.tag ? `${asset.tag} — ${asset.name}` : asset.name}
+                </option>
+              ))}
+            </select>
+            <div aria-live="polite" className="mt-1 text-xs text-slate-400">
+              {lookupError ||
+                (!result
+                  ? "Loading assets…"
+                  : !result.assets.length
+                    ? "No matching assets."
+                    : "")}
+            </div>
+            {(page > 0 || result?.hasMore) && (
+              <div className="flex gap-3 text-xs text-slate-300">
+                <button
+                  type="button"
+                  disabled={!page}
+                  onClick={() => changeLookup(search, page - 1)}
+                >
+                  Previous assets
+                </button>
+                <button
+                  type="button"
+                  disabled={!result?.hasMore}
+                  onClick={() => changeLookup(search, page + 1)}
+                >
+                  Next assets
+                </button>
+              </div>
+            )}
+          </div>
           <input
             aria-label="Canonical asset reference"
             placeholder="Or a ref, if unregistered"
@@ -586,9 +660,6 @@ export function DataRoom({
   canRate = true,
 }: DataRoomProps) {
   const [state, setState] = useState<DataRoomState | null>(null);
-  const [assets, setAssets] = useState<
-    Array<{ id: string; name: string; tag: string | null }>
-  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -604,16 +675,6 @@ export function DataRoom({
       try {
         const next = await loadDataRoom(assessmentId);
         if (!cancelled) setState(next);
-        // The canonical asset list is for the alias map only. Failing to load
-        // it must not take the Data Room down with it — the free-text ref
-        // still works, so the degradation is a smaller selector, not an error
-        // page over the readiness state.
-        try {
-          const assetRows = await loadCanonicalAssets();
-          if (!cancelled) setAssets(assetRows);
-        } catch {
-          if (!cancelled) setAssets([]);
-        }
       } catch (caught) {
         if (!cancelled)
           setError(
@@ -694,12 +755,19 @@ export function DataRoom({
       </p>
 
       {citation && (
-        <section aria-label="Cited evidence" className="mt-5 rounded-xl border border-teal-300/30 p-4">
+        <section
+          aria-label="Cited evidence"
+          className="mt-5 rounded-xl border border-teal-300/30 p-4"
+        >
           <h2 className="font-semibold text-white">Cited evidence</h2>
           {citedSource ? (
             <>
-              <p className="mt-2 text-sm text-teal-200">{citedSource.file_name}</p>
-              {citedSource.deleted_at && <p className="text-sm text-amber-200">Source retired</p>}
+              <p className="mt-2 text-sm text-teal-200">
+                {citedSource.file_name}
+              </p>
+              {citedSource.deleted_at && (
+                <p className="text-sm text-amber-200">Source retired</p>
+              )}
               {!citedSource.deleted_at && citedSource.raw_retained && (
                 <button
                   type="button"
@@ -709,7 +777,11 @@ export function DataRoom({
                     setBusy("download-citation");
                     setError("");
                     try {
-                      const file = await downloadCitedExport(citedSource, organizationId, assessmentId);
+                      const file = await downloadCitedExport(
+                        citedSource,
+                        organizationId,
+                        assessmentId,
+                      );
                       const url = URL.createObjectURL(file);
                       const link = document.createElement("a");
                       link.href = url;
@@ -720,7 +792,11 @@ export function DataRoom({
                         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                       }
                     } catch (caught) {
-                      setError(caught instanceof Error ? caught.message : "Could not retrieve the cited export for this account.");
+                      setError(
+                        caught instanceof Error
+                          ? caught.message
+                          : "Could not retrieve the cited export for this account.",
+                      );
                     } finally {
                       setBusy(null);
                     }
@@ -730,14 +806,21 @@ export function DataRoom({
                 </button>
               )}
               {!/^[0-9a-f]{64}$/i.test(citedSource.content_sha256 ?? "") && (
-                <p className="mt-1 text-sm text-amber-200">No verifiable content fingerprint was recorded for this export.</p>
+                <p className="mt-1 text-sm text-amber-200">
+                  No verifiable content fingerprint was recorded for this
+                  export.
+                </p>
               )}
               {citation.record_reference && (
-                <p className="mt-1 text-sm text-slate-300">Record reference: {citation.record_reference}</p>
+                <p className="mt-1 text-sm text-slate-300">
+                  Record reference: {citation.record_reference}
+                </p>
               )}
             </>
           ) : (
-            <p className="mt-2 text-sm text-amber-200">The cited source is unavailable in this assessment.</p>
+            <p className="mt-2 text-sm text-amber-200">
+              The cited source is unavailable in this assessment.
+            </p>
           )}
         </section>
       )}
@@ -874,7 +957,7 @@ export function DataRoom({
 
       <AliasMap
         aliases={state.aliases}
-        assets={assets}
+        key={assessmentId}
         canEdit={canSupply}
         onAdd={(system, alias, canonical, canonicalAssetId) =>
           void run("alias", () =>

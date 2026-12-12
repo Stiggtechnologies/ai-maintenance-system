@@ -154,7 +154,7 @@ const READINESS = {
 function tableRows(rows: unknown[]) {
   const result = Promise.resolve({ data: rows, error: null });
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "in", "order", "limit"]) {
+  for (const method of ["select", "eq", "in", "order", "limit", "or", "range"]) {
     builder[method] = () => builder;
   }
   builder.then = result.then.bind(result);
@@ -578,7 +578,7 @@ describe("the screen cannot colour a dataset by itself", () => {
     // is a second one.
     renderRoom();
     await waitFor(() =>
-      expect(screen.getByLabelText("Canonical asset")).toBeTruthy(),
+      expect(screen.getByRole("option", { name: "HT-101 — Haul Truck 101" })).toBeTruthy(),
     );
     fireEvent.change(screen.getByLabelText("Alias source system"), {
       target: { value: "Finning" },
@@ -606,7 +606,7 @@ describe("the screen cannot colour a dataset by itself", () => {
   it("offers the tenant's own assets, and only those RLS returned", async () => {
     renderRoom();
     await waitFor(() =>
-      expect(screen.getByLabelText("Canonical asset")).toBeTruthy(),
+      expect(screen.getByRole("option", { name: "HT-101 — Haul Truck 101" })).toBeTruthy(),
     );
     const options = [
       ...screen.getByLabelText("Canonical asset").querySelectorAll("option"),

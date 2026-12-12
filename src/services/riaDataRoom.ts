@@ -530,20 +530,35 @@ export async function upsertAlias(
  * RLS scopes it; this function does not filter by org and must not, because a
  * browser-side org filter is a suggestion.
  */
-export async function loadCanonicalAssets(): Promise<
-  Array<{ id: string; name: string; tag: string | null }>
-> {
-  const { data, error } = await supabase
-    .from("assets")
-    .select("id,name,tag")
+export const ASSET_PAGE_SIZE = 100;
+
+export async function loadCanonicalAssets(search = "", page = 0) {
+  let query = supabase.from("assets").select("id,name,tag,asset_tag");
+  const term = search.trim();
+  if (term) {
+    // Quote the regex as a PostgREST filter value after escaping literal text.
+    const literal = JSON.stringify(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    query = query.or(
+      ["name", "tag", "asset_tag"]
+        .map((key) => key + ".imatch." + literal)
+        .join(","),
+    );
+  }
+  const start = page * ASSET_PAGE_SIZE;
+  const { data, error } = await query
     .order("name")
-    .limit(500);
+    .order("id")
+    .range(start, start + ASSET_PAGE_SIZE);
   if (error) throw new Error(error.message);
-  return (data ?? []) as Array<{
-    id: string;
-    name: string;
-    tag: string | null;
-  }>;
+  const rows = data ?? [];
+  return {
+    assets: rows.slice(0, ASSET_PAGE_SIZE).map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      tag: row.asset_tag || row.tag || null,
+    })),
+    hasMore: rows.length > ASSET_PAGE_SIZE,
+  };
 }
 
 /**
@@ -634,7 +649,6 @@ export async function uploadSource(
   }
 }
 
-
 /** Retrieve the original export using the reviewer's authenticated storage session. */
 export async function downloadCitedExport(
   source: DataRoomSource,
@@ -642,17 +656,32 @@ export async function downloadCitedExport(
   assessmentId: string,
 ): Promise<Blob> {
   const [org, assessment, filename, ...extra] = source.object_path.split("/");
-  if (source.deleted_at || !source.raw_retained || org !== organizationId ||
-      assessment !== assessmentId || !filename || extra.length > 0) {
+  if (
+    source.deleted_at ||
+    !source.raw_retained ||
+    org !== organizationId ||
+    assessment !== assessmentId ||
+    !filename ||
+    extra.length > 0
+  ) {
     throw new Error("The original export is unavailable for this assessment.");
   }
-  const { data, error } = await supabase.storage.from("ria-source-files").download(source.object_path);
-  if (error || !data) throw new Error("Could not retrieve the cited export for this account.");
+  const { data, error } = await supabase.storage
+    .from("ria-source-files")
+    .download(source.object_path);
+  if (error || !data)
+    throw new Error("Could not retrieve the cited export for this account.");
   const expected = source.content_sha256?.toLowerCase();
   if (expected && /^[0-9a-f]{64}$/.test(expected)) {
     const actual = await fingerprint(await data.text());
-    if (!actual) throw new Error("Could not verify the cited export’s content fingerprint.");
-    if (actual !== expected) throw new Error("The cited export differs from its recorded content fingerprint.");
+    if (!actual)
+      throw new Error(
+        "Could not verify the cited export’s content fingerprint.",
+      );
+    if (actual !== expected)
+      throw new Error(
+        "The cited export differs from its recorded content fingerprint.",
+      );
   }
   return data;
 }

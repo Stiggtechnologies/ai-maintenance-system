@@ -245,10 +245,27 @@ describe("upsertAlias: the canonical asset is reachable", () => {
 });
 
 describe("loadCanonicalAssets: RLS scopes it, not the browser", () => {
+  it("reads beyond asset 500 and uses the extra result only to enable the next page", async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      id: String(i + 501), name: "Pump " + (i + 501), tag: null, asset_tag: "P-" + (i + 501),
+    }));
+    const query = {
+      select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: rows, error: null }),
+    };
+    from.mockReturnValue(query);
+    const result = await loadCanonicalAssets("P-5", 5);
+    expect(query.range).toHaveBeenCalledWith(500, 600);
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining('asset_tag.imatch."P-5"'));
+    expect(result.assets).toHaveLength(100);
+    expect(result.assets[0].tag).toBe("P-501");
+    expect(result.hasMore).toBe(true);
+  });
+
   it("sends no organization filter of its own", async () => {
     const calls: string[] = [];
     const builder: Record<string, unknown> = {};
-    for (const method of ["select", "order", "limit"]) {
+    for (const method of ["select", "order", "limit", "or", "range"]) {
       builder[method] = (...a: unknown[]) => {
         calls.push(`${method}:${String(a[0])}`);
         return builder;
