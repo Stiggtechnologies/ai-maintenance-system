@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { supabase } from "../lib/supabase";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatItemValue,
+  getOnboardingOverview,
   groupChecklistBySection,
   isItemHumanQueue,
   isItemSatisfied,
@@ -146,5 +148,29 @@ describe("formatItemValue", () => {
     const long = "x".repeat(500);
     expect(formatItemValue({ summary: long }).length).toBe(160);
     expect(formatItemValue({ summary: long }).endsWith("…")).toBe(true);
+  });
+});
+
+describe("getOnboardingOverview", () => {
+  it("continues after a capped page and includes both tag formats", async () => {
+    const page = vi.fn()
+      .mockResolvedValueOnce({ data: [{ asset_id: "a", completion_pct: 10 }] })
+      .mockResolvedValueOnce({ data: [{ asset_id: "b", completion_pct: 90 }] })
+      .mockResolvedValueOnce({ data: [] });
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      gt: vi.fn().mockReturnThis(),
+      returns: page,
+    };
+    const from = vi.spyOn(supabase, "from").mockReturnValue(query as never);
+    try {
+      expect((await getOnboardingOverview()).map(row => row.asset_id)).toEqual(["b", "a"]);
+      expect(query.gt.mock.calls).toEqual([["asset_id", "a"], ["asset_id", "b"]]);
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining("tag,asset_tag"));
+    } finally {
+      from.mockRestore();
+    }
   });
 });

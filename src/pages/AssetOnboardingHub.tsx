@@ -153,6 +153,8 @@ function GapForm({ item, onSubmit }: GapFormProps) {
 
 export function AssetOnboardingHub() {
   const overview = useAsyncData(getOnboardingOverview);
+  const [assetSearch, setAssetSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(30);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
@@ -289,6 +291,10 @@ export function AssetOnboardingHub() {
       </div>
     );
 
+  const search = assetSearch.trim().toLowerCase();
+  const matchingAssets = overview.data!.filter(({ asset }) =>
+    [asset.name, asset.asset_tag, asset.tag].some(value => value?.toLowerCase().includes(search)),
+  );
   const liveCount = overview.data!.filter((o) => o.status === "live").length;
   const avgCompletion = Math.round(
     overview.data!.reduce((sum, o) => sum + o.completion_pct, 0) /
@@ -362,7 +368,19 @@ export function AssetOnboardingHub() {
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         {/* Asset list */}
         <div className="space-y-2" data-testid="onboarding-asset-list">
-          {overview.data!.map((entry) => (
+          <input
+            type="search"
+            aria-label="Find onboarding asset by name or tag"
+            placeholder="Find asset by name or tag"
+            value={assetSearch}
+            onChange={(event) => {
+              setAssetSearch(event.target.value);
+              setVisibleCount(30);
+            }}
+            className="w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-white"
+          />
+          {matchingAssets.length === 0 && <p role="status">No matching assets.</p>}
+          {matchingAssets.slice(0, visibleCount).map((entry) => (
             <button
               key={entry.asset_id}
               onClick={() => setSelectedId(entry.asset_id)}
@@ -388,7 +406,7 @@ export function AssetOnboardingHub() {
                 )}
               </div>
               <p className="text-xs text-slate-400">
-                {entry.asset.tag} · {entry.asset.asset_class}
+                {entry.asset.asset_tag || entry.asset.tag} · {entry.asset.asset_class}
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <div
@@ -410,6 +428,11 @@ export function AssetOnboardingHub() {
               </div>
             </button>
           ))}
+          {matchingAssets.length > visibleCount && (
+            <button onClick={() => setVisibleCount(count => count + 30)} className="text-sm text-signal-cyan">
+              Show more assets
+            </button>
+          )}
         </div>
 
         {/* Detail */}

@@ -405,6 +405,13 @@ test("asset register import preserves 510 assets and resolves the last source ta
   await page.getByRole("button", { name: "Import Assets", exact: true }).click();
   await expect(page.getByText("510 assets imported", { exact: true })).toBeVisible({ timeout: 100_000 });
 
+  await page.goto("/onboarding");
+  await page.getByRole("searchbox", { name: "Find onboarding asset by name or tag" }).fill(last.tag);
+  const onboardingAsset = page.getByTestId("onboarding-asset-list").getByRole("button", { name: new RegExp(last.name) });
+  await expect(onboardingAsset).toContainText(last.tag);
+  await onboardingAsset.click();
+  await expect(page.getByText("Go-live gate — " + last.name, { exact: true })).toBeVisible();
+
   await page.goto("/pilot/reliability");
   await page.getByRole("button", { name: "Data Room", exact: true }).click();
   await page.getByRole("searchbox", { name: "Find asset by name or tag" }).fill(last.tag);
