@@ -37,3 +37,18 @@ it("opens a later asset by its imported tag without carrying over the previous a
   expect(screen.getByTestId("approve-golive")).toBeDisabled();
   expect(screen.queryByText(/ready for SME approval/)).toBeNull();
 });
+
+it("does not open another asset when the checklist link is unavailable in this workspace", async () => {
+  vi.mocked(onboarding.getOnboardingOverview).mockResolvedValue([{
+    asset_id: "local", status: "in_progress", completion_pct: 0, human_required_count: 0,
+    approved_by_label: null, approved_at: null, updated_at: "",
+    asset: { id: "local", name: "Local pump", tag: "P-1", asset_class: "pump", criticality: null },
+  }]);
+  vi.mocked(onboarding.getOnboardingChecklist).mockClear();
+  vi.mocked(onboarding.getGoliveReadiness).mockClear();
+  render(<MemoryRouter initialEntries={["/onboarding?asset=unavailable"]}><AssetOnboardingHub /></MemoryRouter>);
+  await screen.findByText(/no onboarding checklist in this workspace/);
+  expect(screen.queryByTestId("golive-gate")).toBeNull();
+  expect(onboarding.getGoliveReadiness).not.toHaveBeenCalled();
+  expect(onboarding.getOnboardingChecklist).not.toHaveBeenCalled();
+});
