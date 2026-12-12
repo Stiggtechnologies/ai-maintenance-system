@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
   boundedProviderDetail,
+  exactEmailPattern,
   inviteAuthority,
   mayRollbackFreshInvite,
   normalizeInviteRequest,
@@ -140,10 +141,11 @@ Deno.serve(async (request: Request) => {
     );
   }
 
+  const emailPattern = exactEmailPattern(input.email);
   const { data: matchingProfiles, error: existingError } = await admin
     .from("user_profiles")
     .select("id, organization_id")
-    .ilike("email", input.email);
+    .filter("email", "imatch", emailPattern);
   if (existingError)
     return response({ error: "member directory lookup failed" }, 500);
   if (
@@ -214,7 +216,7 @@ Deno.serve(async (request: Request) => {
       .from("user_profiles")
       .select("id")
       .eq("organization_id", profile.organization_id)
-      .ilike("email", input.email)
+      .filter("email", "imatch", emailPattern)
       .maybeSingle();
     if (recovered?.id) {
       return response(

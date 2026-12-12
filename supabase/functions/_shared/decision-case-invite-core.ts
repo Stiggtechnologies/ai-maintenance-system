@@ -37,6 +37,11 @@ export function normalizeInviteRequest(value: unknown): InviteRequest {
   return { action, decisionCaseId, name, email };
 }
 
+/** Match one literal address with PostgREST's case-insensitive regex filter. */
+export function exactEmailPattern(email: string): string {
+  return "^" + email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
+}
+
 export function inviteAuthority(
   role: unknown,
   aal: unknown,

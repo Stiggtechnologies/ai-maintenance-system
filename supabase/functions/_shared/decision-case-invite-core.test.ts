@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boundedProviderDetail,
+  exactEmailPattern,
   invitationLifecycle,
   inviteAuthority,
   mayRollbackFreshInvite,
@@ -32,6 +33,15 @@ describe("Decision Case invitation core", () => {
         email: "ada@example.com",
       }),
     ).toThrow(/saved Decision Case/i);
+  });
+
+  it("matches only the named reviewer, including punctuation in the address", () => {
+    const address = "maintenance_team+pilot@example.com";
+    const pattern = new RegExp(exactEmailPattern(address), "i");
+    expect(pattern.test(address.toUpperCase())).toBe(true);
+    expect(pattern.test("maintenanceXteam+pilot@example.com")).toBe(false);
+    expect(pattern.test("maintenance_team+pilot@exampleXcom")).toBe(false);
+    expect(pattern.test("old." + address)).toBe(false);
   });
 
   it("requires human tenant authority and AAL2", () => {
