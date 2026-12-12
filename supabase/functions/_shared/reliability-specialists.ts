@@ -55,7 +55,7 @@ const SPECIALISTS: SpecialistDefinition[] = [
     signals:
       /\b(fmea|fmeca|rcm|maintenance strategy|pm |preventive|inspection interval|task interval|p-f interval|proof[- ]test(?:s|ing)?|on-condition|condition-based|failure mode|hidden failure)\b/i,
     brief:
-      "Start with functions, functional failures, failure modes, effects, consequences, and task technical applicability. Reject calendar changes based only on zero recorded failures. Tie intervals to failure behaviour, detection capability, P-F interval or proof-test evidence, and consequence-based approval.",
+      "Start with functions, functional failures, failure modes, effects, consequences, and task technical applicability. Reject calendar changes based only on zero recorded failures. Tie intervals to failure behaviour, detection capability, P-F interval or proof-test evidence, and consequence-based approval. For a low-demand, single-channel protection function, explain the interval-sensitive contribution PFDavg ≈ λDU × T / 2 under a constant dangerous undetected failure rate, small λDU × T, complete periodic proof tests and negligible repair time. With partial coverage, distinguish the modes each test reveals and their actual detection intervals. Late tests extend exposure. Use site data and the verified architecture before estimating system PFD or proposing an interval change.",
     claimTypes: ["analysis_method", "failure_behaviour", "maintenance_task"],
   },
   {
