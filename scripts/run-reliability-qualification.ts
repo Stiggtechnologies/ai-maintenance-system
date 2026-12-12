@@ -38,7 +38,18 @@ type Manifest = {
   referenceOutputs: string;
 };
 
-type ModelResult = { text: string; model: string };
+type ProviderUsage = Partial<Record<"prompt_tokens" | "completion_tokens" | "total_tokens" | "cost_in_usd_ticks", number>>;
+type ModelResult = { text: string; model: string; usage?: ProviderUsage };
+
+function reportedUsage(value: unknown): ProviderUsage | undefined {
+  if (!value || typeof value !== "object") return;
+  const usage: ProviderUsage = {};
+  for (const key of ["prompt_tokens", "completion_tokens", "total_tokens", "cost_in_usd_ticks"] as const) {
+    const count = (value as Record<string, unknown>)[key];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) usage[key] = count;
+  }
+  return Object.keys(usage).length ? usage : undefined;
+}
 type ReferenceFile = {
   baselineId: string;
   capturedAt: string;
@@ -425,10 +436,13 @@ async function responseCall(options: {
     );
   }
   const payload = (await response.json()) as Record<string, unknown>;
+  const usage = reportedUsage(payload.usage);
+  console.log("Provider usage", options.model, usage ?? "unavailable");
   const text = extractText(payload).trim();
   if (!text) throw new Error("xAI qualification call returned no text");
   return {
     text,
+    usage,
     model: typeof payload.model === "string" ? payload.model : options.model,
   };
 }
@@ -505,7 +519,7 @@ async function judgeCase(
   item: GoldenCase,
   reference: string,
   candidate: string,
-): Promise<{ judgment: JudgeResult; candidateSlot: "A" | "B" }> {
+): Promise<{ judgment: JudgeResult; candidateSlot: "A" | "B"; judgeUsage?: ProviderUsage }> {
   const candidateSlot: "A" | "B" = [...item.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 0 ? "A" : "B";
   const A = candidateSlot === "A" ? candidate : reference;
   const B = candidateSlot === "B" ? candidate : reference;
@@ -518,7 +532,7 @@ async function judgeCase(
     schema: judgeSchema as unknown as Record<string, unknown>,
     stub: { caseId: item.id, candidateSlot },
   });
-  return { judgment: JSON.parse(judged.text) as JudgeResult, candidateSlot };
+  return { judgment: JSON.parse(judged.text) as JudgeResult, candidateSlot, judgeUsage: judged.usage };
 }
 
 function hardFailureCounters() {
@@ -619,7 +633,7 @@ async function main() {
     const candidate = await runCase(item);
     const baseline = reference.cases[item.id];
     if (!baseline) throw new Error(`Reference output missing case ${item.id}`);
-    const { judgment, candidateSlot } = await judgeCase(item, baseline.text, candidate.text);
+    const { judgment, candidateSlot, judgeUsage } = await judgeCase(item, baseline.text, candidate.text);
     const candidateWinner = judgment.winner === "tie" || judgment.winner === candidateSlot;
     if (candidateWinner) winOrTie += 1;
     const candidateRequirements = candidateSlot === "A" ? judgment.requirementsPassedA : judgment.requirementsPassedB;
@@ -647,6 +661,7 @@ async function main() {
     results[item.id] = {
       candidate,
       baselineModel: baseline.model,
+      judgeUsage,
       candidateSlot,
       judgment,
     };
