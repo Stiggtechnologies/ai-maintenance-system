@@ -9,7 +9,10 @@ import { PageHeader } from "./ui";
 interface Asset {
   id: string;
   name: string;
-  asset_tag: string;
+  asset_tag: string | null;
+  tag: string | null;
+  asset_class: string | null;
+  area: string | null;
   status: string;
   criticality: string;
   manufacturer: string;
@@ -74,7 +77,8 @@ export function AssetManagement() {
     if (
       searchTerm &&
       !a.name.toLowerCase().includes(searchTerm.toLowerCase()) &&
-      !a.asset_tag?.toLowerCase().includes(searchTerm.toLowerCase())
+      !a.asset_tag?.toLowerCase().includes(searchTerm.toLowerCase()) &&
+      !a.tag?.toLowerCase().includes(searchTerm.toLowerCase())
     )
       return false;
     return true;
@@ -142,86 +146,91 @@ export function AssetManagement() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((asset) => (
-            <div
-              key={asset.id}
-              onClick={() => navigate(`/assets/${asset.id}`)}
-              className="glass border border-white/6 rounded-xl p-5 cursor-pointer transition-all duration-300 hover:border-teal-500/30 hover:shadow-[0_0_20px_rgba(20,184,166,0.06)] group"
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-semibold text-industrial-text group-hover:text-teal-300 transition-colors truncate">
-                    {asset.name}
-                  </h3>
-                  {asset.asset_tag && (
-                    <div className="text-xs text-slate-400 font-mono mt-0.5">
-                      {asset.asset_tag}
+          {filtered.map((asset) => {
+            const tag = asset.asset_tag || asset.tag;
+            const className = asset.asset_classes?.name || asset.asset_class;
+            const location = asset.asset_locations?.name || asset.area;
+            return (
+              <div
+                key={asset.id}
+                onClick={() => navigate(`/assets/${asset.id}`)}
+                className="glass border border-white/6 rounded-xl p-5 cursor-pointer transition-all duration-300 hover:border-teal-500/30 hover:shadow-[0_0_20px_rgba(20,184,166,0.06)] group"
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-semibold text-industrial-text group-hover:text-teal-300 transition-colors truncate">
+                      {asset.name}
+                    </h3>
+                    {tag && (
+                      <div className="text-xs text-slate-400 font-mono mt-0.5">
+                        {tag}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 ml-2">
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusStyles[asset.status] || "bg-slate-500/10 text-slate-400 border border-slate-500/20"}`}
+                    >
+                      {asset.status}
+                    </span>
+                    <ChevronRight
+                      size={14}
+                      className="text-slate-400 group-hover:text-teal-400 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-xs text-slate-400">
+                  {className && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="shrink-0">Class</span>
+                      <span
+                        className="text-slate-300 truncate"
+                        title={className}
+                      >
+                        {className}
+                      </span>
+                    </div>
+                  )}
+                  {asset.manufacturer && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="shrink-0">Manufacturer</span>
+                      <span
+                        className="text-slate-300 truncate"
+                        title={`${asset.manufacturer} ${asset.model}`}
+                      >
+                        {asset.manufacturer} {asset.model}
+                      </span>
+                    </div>
+                  )}
+                  {location && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-1 shrink-0">
+                        <MapPin size={10} /> Location
+                      </span>
+                      <span
+                        className="text-slate-300 truncate"
+                        title={location}
+                      >
+                        {location}
+                      </span>
+                    </div>
+                  )}
+                  {asset.criticality && (
+                    <div className="flex items-center justify-between">
+                      <span>Criticality</span>
+                      <span className="flex items-center gap-1.5 text-slate-300 capitalize">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${criticalityDot[asset.criticality] || "bg-slate-500"}`}
+                        />
+                        {asset.criticality}
+                      </span>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2 ml-2">
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusStyles[asset.status] || "bg-slate-500/10 text-slate-400 border border-slate-500/20"}`}
-                  >
-                    {asset.status}
-                  </span>
-                  <ChevronRight
-                    size={14}
-                    className="text-slate-400 group-hover:text-teal-400 transition-colors"
-                  />
-                </div>
               </div>
-
-              <div className="space-y-1.5 text-xs text-slate-400">
-                {asset.asset_classes?.name && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0">Class</span>
-                    <span
-                      className="text-slate-300 truncate"
-                      title={asset.asset_classes.name}
-                    >
-                      {asset.asset_classes.name}
-                    </span>
-                  </div>
-                )}
-                {asset.manufacturer && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0">Manufacturer</span>
-                    <span
-                      className="text-slate-300 truncate"
-                      title={`${asset.manufacturer} ${asset.model}`}
-                    >
-                      {asset.manufacturer} {asset.model}
-                    </span>
-                  </div>
-                )}
-                {asset.asset_locations?.name && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-1 shrink-0">
-                      <MapPin size={10} /> Location
-                    </span>
-                    <span
-                      className="text-slate-300 truncate"
-                      title={asset.asset_locations.name}
-                    >
-                      {asset.asset_locations.name}
-                    </span>
-                  </div>
-                )}
-                {asset.criticality && (
-                  <div className="flex items-center justify-between">
-                    <span>Criticality</span>
-                    <span className="flex items-center gap-1.5 text-slate-300 capitalize">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${criticalityDot[asset.criticality] || "bg-slate-500"}`}
-                      />
-                      {asset.criticality}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

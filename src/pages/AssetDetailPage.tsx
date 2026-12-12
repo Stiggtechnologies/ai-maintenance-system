@@ -38,21 +38,19 @@ export function AssetDetailPage() {
       // to a tag lookup so tag-based links no longer 404 (U14).
       const baseSelect =
         "*, asset_classes(name), asset_locations(name), sites(name)";
-      let assetRes = await supabase
-        .from("assets")
-        .select(baseSelect)
-        .eq("id", id)
-        .single();
-      if (!assetRes.data) {
-        assetRes = await supabase
-          .from("assets")
-          .select(baseSelect)
-          .eq("asset_tag", id)
-          .single();
+      const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+      const keys = uuid ? ["id", "asset_tag", "tag"] : ["asset_tag", "tag"];
+      let record = null;
+      for (const key of keys) {
+        const { data, error } = await supabase.from("assets").select(baseSelect).eq(key, id).maybeSingle();
+        if (error) throw error;
+        if (data) {
+          record = data;
+          break;
+        }
       }
-
-      if (assetRes.data) setAsset(assetRes.data);
-      const assetId = assetRes.data?.id;
+      setAsset(record);
+      const assetId = record?.id;
       if (!assetId) {
         setLoading(false);
         return;
@@ -88,6 +86,10 @@ export function AssetDetailPage() {
         <div className="text-slate-400">Asset not found</div>
       </div>
     );
+
+  const tag = asset.asset_tag || asset.tag;
+  const className = asset.asset_classes?.name || asset.asset_class;
+  const location = asset.asset_locations?.name || asset.area;
 
   const statusColors: Record<string, string> = {
     operational:
@@ -135,17 +137,15 @@ export function AssetDetailPage() {
               {asset.name}
             </h1>
             <div className="flex items-center gap-3 mt-1 text-sm text-slate-400">
-              {asset.asset_tag && (
+              {tag && (
                 <span className="flex items-center gap-1">
-                  <Tag size={14} /> {asset.asset_tag}
+                  <Tag size={14} /> {tag}
                 </span>
               )}
-              {asset.asset_classes?.name && (
-                <span>{asset.asset_classes.name}</span>
-              )}
-              {asset.asset_locations?.name && (
+              {className && <span>{className}</span>}
+              {location && (
                 <span className="flex items-center gap-1">
-                  <MapPin size={14} /> {asset.asset_locations.name}
+                  <MapPin size={14} /> {location}
                 </span>
               )}
               {asset.sites?.name && <span>{asset.sites.name}</span>}
@@ -312,11 +312,8 @@ export function AssetDetailPage() {
             <AssetOperatingDuty assetId={asset.id} />
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <FieldFailureCapture
-              assetId={asset.id}
-              assetTag={asset.asset_tag}
-            />
-            <AssetQrLabel assetId={asset.id} assetTag={asset.asset_tag} />
+            <FieldFailureCapture assetId={asset.id} assetTag={tag} />
+            <AssetQrLabel assetId={asset.id} assetTag={tag} />
           </div>
           <OperatorRounds assetId={asset.id} />
         </div>
