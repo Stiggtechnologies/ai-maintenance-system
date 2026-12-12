@@ -45,3 +45,29 @@ test("asset register import preserves 510 assets and resolves the last source ta
   await page.getByRole("button", { name: "Data Room", exact: true }).click();
   await expect(resolved).toBeVisible();
 });
+
+test("asset owner closes the final synthetic requirement and the signer survives reload", async ({ page }, testInfo) => {
+  assertLocalBackend();
+  const tag = "CI-SIGNOFF-" + testInfo.retry;
+  const assetName = "Synthetic final signoff " + testInfo.retry;
+  await signIn(page, ADMIN);
+  async function openAsset() {
+    await page.goto("/onboarding");
+    await page.getByRole("searchbox", { name: "Find onboarding asset by name or tag" }).fill(tag);
+    await page.getByTestId("onboarding-asset-list").getByRole("button", { name: new RegExp(assetName) }).click();
+    await expect(page.getByRole("heading", { name: "Go-live gate — " + assetName })).toBeVisible();
+  }
+  await openAsset();
+  const gate = page.getByTestId("golive-gate");
+  await expect(gate.getByText("Asset owner assigned", { exact: true })).toBeVisible();
+  await expect(gate.getByRole("button", { name: "Approve go-live" })).toBeDisabled();
+  const owner = page.getByTestId("gap-s19_asset_owner");
+  await owner.getByRole("textbox").fill("Synthetic commissioning owner");
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(gate.getByText(/ready for SME approval/)).toBeVisible();
+  await gate.getByRole("button", { name: "Approve go-live" }).click();
+  await expect(gate.getByText(/Live on SyncAI monitoring — approved by Avery Cole/)).toBeVisible();
+  await openAsset();
+  await expect(gate.getByText(/Live on SyncAI monitoring — approved by Avery Cole/)).toBeVisible();
+  await expect(gate.getByRole("button", { name: "Approve go-live" })).toHaveCount(0);
+});
