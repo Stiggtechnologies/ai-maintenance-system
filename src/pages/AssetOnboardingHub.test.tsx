@@ -67,11 +67,16 @@ it("shows the missing work-order closeout even when an older checklist claimed s
       hint: null, fill_strategy: "derived", required_for_golive: true, sort_order: 1 },
   }]);
   vi.mocked(onboarding.getGoliveReadiness).mockResolvedValue({
-    ready: false, required: 1, satisfied: 0, workflow_checks: { [key]: "pending" },
-    missing: [{ key, label: "Work order integration verified", section: "Work management", status: "pending" }],
+    ready: false, required: 2, satisfied: 0, workflow_checks: { [key]: "pending" },
+    missing: [
+      { key, label: "Work order integration verified", section: "Work management", status: "pending" },
+      { key: "s11_sensor_tags_mapped", label: "Sensor/historian tags mapped", section: "Condition monitoring", status: "pending" },
+    ],
   });
   render(<MemoryRouter><AssetOnboardingHub /></MemoryRouter>);
-  await screen.findByText(/0 of 1 go-live requirements satisfied/);
+  await screen.findByText(/0 of 2 go-live requirements satisfied/);
+  expect(screen.getByRole("link", { name: "View plant historian connection" }))
+    .toHaveAttribute("href", "/integrations?onboardingAsset=pump");
   fireEvent.click(screen.getByRole("button", { name: /Work management/ }));
   expect(screen.getByText("Record closeout of the work order linked to a reviewed alert.")).toBeVisible();
   expect(screen.queryByText("Round trip already verified")).toBeNull();

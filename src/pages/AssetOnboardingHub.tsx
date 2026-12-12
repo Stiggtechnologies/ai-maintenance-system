@@ -538,6 +538,12 @@ export function AssetOnboardingHub() {
                       ))}
                     </div>
                   )}
+                  {selectedReadiness.missing.some(item => item.key === "s11_sensor_tags_mapped") && (
+                    <Link className="mt-3 inline-block text-sm text-teal-300 underline"
+                      to={"/integrations?onboardingAsset=" + encodeURIComponent(selected.asset_id)}>
+                      View plant historian connection
+                    </Link>
+                  )}
                 </div>
               ) : null}
             </div>

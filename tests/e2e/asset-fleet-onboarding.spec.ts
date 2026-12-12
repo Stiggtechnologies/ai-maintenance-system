@@ -120,4 +120,10 @@ test("new evaluation customer creates a workspace and imports its first asset fr
   await page.getByRole("link", { name: "Open onboarding checklist" }).click();
   await expect(page.getByRole("heading", { name: "Go-live gate — " + name })).toBeVisible();
   await expect(page.getByTestId("approve-golive")).toBeDisabled();
+  const checklistUrl = page.url();
+  await page.getByRole("link", { name: "View plant historian connection" }).click();
+  await expect(page.getByRole("heading", { name: "Plant historian (read-only)", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Return to this asset’s onboarding checklist" }).click();
+  await expect(page).toHaveURL(checklistUrl);
+  await expect(page.getByRole("heading", { name: "Go-live gate — " + name })).toBeVisible();
 });
