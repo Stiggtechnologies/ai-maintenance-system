@@ -517,6 +517,8 @@ export function AssetOnboardingHub() {
                     ? ` on ${new Date(selected.approved_at).toLocaleDateString()}`
                     : ""}
                 </p>
+              ) : readiness.error ? (
+                <ErrorState message={readiness.error} onRetry={readiness.refetch} />
               ) : selectedReadiness ? (
                 <div className="mt-3">
                   <p className="text-sm text-slate-300">
@@ -570,6 +572,8 @@ export function AssetOnboardingHub() {
             {/* Checklist by section */}
             {checklist.loading ? (
               <LoadingState label="Loading checklist" />
+            ) : checklist.error ? (
+              <ErrorState message={checklist.error} onRetry={checklist.refetch} />
             ) : (
               <div className="space-y-2" data-testid="onboarding-checklist">
                 {sections.map((section) => {

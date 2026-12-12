@@ -136,7 +136,12 @@ export async function getGoliveReadiness(
     p_asset_id: assetId,
   });
   if (error) fail("Could not check go-live readiness", error);
-  return data as GoliveReadiness;
+  const result = data as (GoliveReadiness & { error?: string }) | null;
+  if (result?.error) fail("Could not check go-live readiness", { message: result.error });
+  if (!result || typeof result.ready !== "boolean" || !Array.isArray(result.missing)) {
+    fail("Go-live readiness is unavailable", null);
+  }
+  return result;
 }
 
 /* -------------------------------------------------------------------------- */
