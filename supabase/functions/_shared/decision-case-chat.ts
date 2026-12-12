@@ -88,6 +88,21 @@ export function parsePublicDecisionCaseContext(
   const asset = clean(value.asset, 180);
   if (!caseNumber || !asset) return null;
 
+  const evidenceRows = objectArray(value.evidence, 10);
+  const findings = evidenceRows.map((row) =>
+    typeof row.finding === "string" ? row.finding.trim() : "",
+  );
+  // Retain the previous 700 characters per source and share unused space
+  // with longer excerpts. The total finding budget stays at 7,000.
+  let spare = 7000 - findings.reduce((sum, finding) => sum + Math.min(700, finding.length), 0);
+  const excerpts = findings.map((finding) => {
+    const limit = Math.min(finding.length, 5000, 700 + spare);
+    spare -= Math.max(0, limit - 700);
+    if (limit === finding.length) return finding;
+    const suffix = "\n[Excerpt truncated]";
+    return finding.slice(0, limit - suffix.length) + suffix;
+  });
+
   return {
     caseNumber,
     version: clean(value.version, 24),
@@ -113,12 +128,12 @@ export function parsePublicDecisionCaseContext(
       value: clean(item.value, 100),
       detail: clean(item.detail, 180),
     })),
-    evidence: objectArray(value.evidence, 10).map((item) => ({
+    evidence: evidenceRows.map((item, index) => ({
       title: clean(item.title, 180),
       summary: clean(item.summary, 400),
       quality: clean(item.quality, 40),
       state: clean(item.state, 180),
-      finding: clean(item.finding, 700),
+      finding: excerpts[index],
       record: clean(item.record, 300),
       lineage: clean(item.lineage, 500),
       sourceSystem: clean(item.sourceSystem, 180),

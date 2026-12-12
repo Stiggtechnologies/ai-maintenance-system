@@ -82,6 +82,24 @@ const rawContext = {
 };
 
 describe("decision-case-chat prompt contract", () => {
+  it("includes the final work order in an active-case analysis request", () => {
+    const finding = "WO-201: completed repair\n".repeat(36) + "WO-208: changed seals";
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      evidence: [{ title: "Work history", finding }],
+    })!;
+    expect(buildReliabilityEngineerRequest(context, "Review these orders").query).toContain(finding);
+  });
+
+  it("bounds the total finding text and labels cut excerpts", () => {
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      evidence: Array.from({ length: 10 }, () => ({ finding: "x".repeat(6000) })),
+    })!;
+    expect(context.evidence.every(row => row.finding.endsWith("[Excerpt truncated]"))).toBe(true);
+    expect(context.evidence.reduce((sum,row) => sum + row.finding.length, 0)).toBe(7000);
+  });
+
   it("stays within the database allowance ceiling", () => {
     expect(PUBLIC_DECISION_CASE_DAILY_LIMIT).toBe(10);
     expect(PUBLIC_DECISION_CASE_DAILY_LIMIT).toBeLessThanOrEqual(10);
