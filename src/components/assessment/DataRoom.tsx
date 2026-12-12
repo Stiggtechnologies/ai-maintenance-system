@@ -42,7 +42,10 @@ import {
   upsertAlias,
 } from "../../services/riaDataRoom";
 
+import type { RiaFindingEvidence } from "../../services/riaAssessment";
+
 interface DataRoomProps {
+  citation?: Pick<RiaFindingEvidence, "data_source_id" | "record_reference"> | null;
   assessmentId: string;
   organizationId: string;
   /** Menu-level affordance only. The database is the boundary. */
@@ -573,6 +576,7 @@ function AliasMap({
 }
 
 export function DataRoom({
+  citation,
   assessmentId,
   organizationId,
   canSupply = true,
@@ -673,6 +677,9 @@ export function DataRoom({
   if (!state) return null;
 
   const readiness = state.readiness;
+  const citedSource = citation
+    ? state.sources.find((source) => source.id === citation.data_source_id)
+    : undefined;
 
   return (
     <div>
@@ -682,6 +689,23 @@ export function DataRoom({
         installation. Each dataset below is a slot the intake pack asks for, and
         a slot with nothing in it is stated rather than hidden.
       </p>
+
+      {citation && (
+        <section aria-label="Cited evidence" className="mt-5 rounded-xl border border-teal-300/30 p-4">
+          <h2 className="font-semibold text-white">Cited evidence</h2>
+          {citedSource ? (
+            <>
+              <p className="mt-2 text-sm text-teal-200">{citedSource.file_name}</p>
+              {citedSource.deleted_at && <p className="text-sm text-amber-200">Source retired</p>}
+              {citation.record_reference && (
+                <p className="mt-1 text-sm text-slate-300">Record reference: {citation.record_reference}</p>
+              )}
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-amber-200">The cited source is unavailable in this assessment.</p>
+          )}
+        </section>
+      )}
 
       {readiness && (
         <div

@@ -19,7 +19,7 @@
  * sponsor whose role cannot supply data sees a success and believes their
  * export landed.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataRoom } from "./DataRoom";
 
@@ -194,6 +194,21 @@ function renderRoom(
     <DataRoom assessmentId={ASSESSMENT} organizationId={ORG} {...props} />,
   );
 }
+
+it("resolves a finding citation by source identity, including retired sources", async () => {
+  renderRoom({ citation: { data_source_id: RETIRED_SOURCE.id, record_reference: "PM-18" } });
+  const target = within(await screen.findByRole("region", { name: "Cited evidence" }));
+  expect(target.getByText(RETIRED_SOURCE.file_name)).toBeInTheDocument();
+  expect(target.getByText("Record reference: PM-18")).toBeInTheDocument();
+  expect(target.getByText("Source retired")).toBeInTheDocument();
+  expect(target.queryByText(SOURCE.file_name)).toBeNull();
+});
+
+it("reports an unavailable cited source without substituting another file", async () => {
+  renderRoom({ citation: { data_source_id: "unavailable", record_reference: null } });
+  const target = within(await screen.findByRole("region", { name: "Cited evidence" }));
+  expect(target.getByText(/cited source is unavailable/i)).toBeInTheDocument();
+});
 
 describe("a dataset that never arrived is a state, not an omission", () => {
   it("renders every slot the pack asks for, including the empty ones", async () => {

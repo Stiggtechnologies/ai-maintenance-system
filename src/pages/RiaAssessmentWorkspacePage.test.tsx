@@ -33,12 +33,15 @@ vi.mock("../components/assessment/DataRoom", () => ({
   DataRoom: ({
     assessmentId,
     organizationId,
+    citation,
   }: {
     assessmentId: string;
     organizationId: string;
+    citation?: { data_source_id: string; record_reference: string | null } | null;
   }) => (
     <div data-testid="ria-data-room">
       Data Room {assessmentId} {organizationId}
+      {citation && <span>{citation.data_source_id} {citation.record_reference}</span>}
     </div>
   ),
 }));
@@ -238,7 +241,10 @@ describe("RiaAssessmentWorkspacePage", () => {
       screen.getByRole("heading", { name: "Evidence Explorer" }),
     ).toBeInTheDocument();
     expect(screen.getByText("governed-asset-register.csv")).toBeInTheDocument();
-    expect(screen.getByText("WO-4107")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /governed-asset-register.csv.*WO-4107/ }));
+    expect(screen.getByTestId("ria-data-room")).toHaveTextContent(SOURCE_ID + " WO-4107");
+    selectTab("Data Room");
+    expect(screen.getByTestId("ria-data-room")).not.toHaveTextContent("WO-4107");
 
     selectTab("Reliability Baseline");
     expect(screen.getByText("Physical availability")).toBeInTheDocument();
