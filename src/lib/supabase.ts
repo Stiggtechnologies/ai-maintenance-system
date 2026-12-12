@@ -37,7 +37,9 @@ export const supabase = createClient(
       // user before routing into the application; other supported Auth links
       // (for example password recovery) continue to be detected automatically.
       flowType: "pkce",
-      detectSessionInUrl: (url) => url.pathname !== "/auth/callback/azure",
+      detectSessionInUrl:
+        typeof window !== "undefined" &&
+        window.location.pathname !== "/auth/callback/azure",
       experimental: { appendPkceFlowIdToRedirects: true },
     },
     global: { fetch: fetchWithTimeout },
