@@ -1,0 +1,38 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { AssetOnboardingHub } from "./AssetOnboardingHub";
+import * as onboarding from "../services/assetOnboardingAutonomy";
+
+vi.mock("../components/FleetHistoryImport", () => ({ FleetHistoryImport: () => null }));
+vi.mock("../components/ScopingAnalysis", () => ({ ScopingAnalysis: () => null }));
+vi.mock("../hooks/useRealtimeRefetch", () => ({ useRealtimeRefetch: () => ({ live: false }) }));
+vi.mock("../services/assetOnboardingAutonomy", async (original) => ({
+  ...await original<typeof onboarding>(),
+  getOnboardingOverview: vi.fn(),
+  getOnboardingChecklist: vi.fn(),
+  getGoliveReadiness: vi.fn(),
+}));
+
+it("opens a later asset by its imported tag without carrying over the previous asset's approval", async () => {
+  const fleet = Array.from({ length: 51 }, (_, index) => ({
+    asset_id: String(index), status: "in_progress" as const, completion_pct: 0,
+    human_required_count: 0, approved_by_label: null, approved_at: null, updated_at: "",
+    asset: { id: String(index), name: "Pump " + index, tag: null,
+      asset_tag: "SOURCE_[" + index + "]", asset_class: "pump", criticality: null },
+  }));
+  vi.mocked(onboarding.getOnboardingOverview).mockResolvedValue(fleet);
+  vi.mocked(onboarding.getOnboardingChecklist).mockResolvedValue([]);
+  vi.mocked(onboarding.getGoliveReadiness).mockImplementation(async id => {
+    if (id === "0") return { ready: true, required: 1, satisfied: 1, missing: [] };
+    return new Promise(() => {});
+  });
+  render(<AssetOnboardingHub />);
+  await screen.findByText(/ready for SME approval/);
+  expect(screen.getByTestId("approve-golive")).toBeEnabled();
+  expect(screen.queryByRole("button", { name: /Pump 50/ })).toBeNull();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "source_[50]" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Pump 50/ })); });
+  expect(screen.getByRole("heading", { name: "Go-live gate — Pump 50" })).toBeVisible();
+  expect(screen.getByTestId("approve-golive")).toBeDisabled();
+  expect(screen.queryByText(/ready for SME approval/)).toBeNull();
+});

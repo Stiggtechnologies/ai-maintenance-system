@@ -172,7 +172,9 @@ export function AssetOnboardingHub() {
     [selectedId],
   );
   const readiness = useAsyncData(
-    () => (selectedId ? getGoliveReadiness(selectedId) : Promise.resolve(null)),
+    async () => selectedId
+      ? { assetId: selectedId, result: await getGoliveReadiness(selectedId) }
+      : null,
     [selectedId],
   );
 
@@ -184,13 +186,17 @@ export function AssetOnboardingHub() {
 
   const selected =
     overview.data?.find((o) => o.asset_id === selectedId) ?? null;
-  const sections = useMemo(
-    () => groupChecklistBySection(checklist.data ?? []),
-    [checklist.data],
+  const selectedItems = useMemo(
+    () => (checklist.data ?? []).filter(item => item.asset_id === selectedId),
+    [checklist.data, selectedId],
   );
+  const selectedReadiness = readiness.data && readiness.data.assetId === selectedId && !readiness.error
+    ? readiness.data.result
+    : null;
+  const sections = useMemo(() => groupChecklistBySection(selectedItems), [selectedItems]);
   const humanQueue = useMemo(
-    () => (checklist.data ?? []).filter((i) => isItemHumanQueue(i.status)),
-    [checklist.data],
+    () => selectedItems.filter(item => isItemHumanQueue(item.status)),
+    [selectedItems],
   );
 
   const refreshAll = () => {
@@ -242,6 +248,7 @@ export function AssetOnboardingHub() {
     summary: string,
     notApplicable: boolean,
   ) => {
+    if (item.asset_id !== selectedId) return;
     try {
       const result = await provideOnboardingItem(item.id, summary, {
         notApplicable,
@@ -256,7 +263,7 @@ export function AssetOnboardingHub() {
   };
 
   const handleApprove = async () => {
-    if (!selectedId) return;
+    if (!selectedId || !selectedReadiness?.ready || readiness.loading) return;
     setBusy("approve");
     try {
       const result = await approveAssetGolive(selectedId);
@@ -466,9 +473,9 @@ export function AssetOnboardingHub() {
                   {selected.status !== "live" && (
                     <button
                       onClick={() => void handleApprove()}
-                      disabled={busy !== null || !readiness.data?.ready}
+                      disabled={busy !== null || readiness.loading || !selectedReadiness?.ready}
                       title={
-                        readiness.data?.ready
+                        selectedReadiness?.ready
                           ? "Approve this asset for live SyncAI monitoring"
                           : "Complete the required items below first"
                       }
@@ -495,16 +502,16 @@ export function AssetOnboardingHub() {
                     ? ` on ${new Date(selected.approved_at).toLocaleDateString()}`
                     : ""}
                 </p>
-              ) : readiness.data ? (
+              ) : selectedReadiness ? (
                 <div className="mt-3">
                   <p className="text-sm text-slate-300">
-                    {readiness.data.satisfied} of {readiness.data.required}{" "}
+                    {selectedReadiness.satisfied} of {selectedReadiness.required}{" "}
                     go-live requirements satisfied
-                    {readiness.data.ready ? " — ready for SME approval." : "."}
+                    {selectedReadiness.ready ? " — ready for SME approval." : "."}
                   </p>
-                  {readiness.data.missing.length > 0 && (
+                  {selectedReadiness.missing.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {readiness.data.missing.map((m) => (
+                      {selectedReadiness.missing.map((m) => (
                         <span
                           key={m.key}
                           className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300"
