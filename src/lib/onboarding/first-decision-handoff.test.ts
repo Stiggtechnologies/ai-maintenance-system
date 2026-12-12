@@ -45,6 +45,10 @@ describe("first decision handoff", () => {
       "Synthetic inspection note kept for signup",
     );
 
+    const invitedCase = "/get-started?case=5160ade4-60c0-4bfb-becf-21a1cb49df15&view=evaluation";
+    expect(readFirstDecisionDraft(sessionStorage, invitedCase)).toBeNull();
+    expect(readFirstDecisionDraft(sessionStorage, `?returnTo=${encodeURIComponent(invitedCase)}`)).toBeNull();
+
     sessionStorage.removeItem("syncai.pendingDecisionCaseHandoff.v1");
     const fromReturn = readFirstDecisionDraft(
       sessionStorage,

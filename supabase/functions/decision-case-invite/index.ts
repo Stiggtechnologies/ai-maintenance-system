@@ -197,11 +197,12 @@ Deno.serve(async (request: Request) => {
     );
   }
 
-  const redirectTo = `${origin.replace(/\/$/, "")}/signin?returnTo=/start`;
+  const redirectTo = new URL("/signin", origin);
+  redirectTo.searchParams.set("returnTo", `/get-started?case=${input.decisionCaseId}&view=evaluation`);
   const { data: invited, error: inviteError } =
     await admin.auth.admin.inviteUserByEmail(input.email, {
       data: { full_name: input.name, syncai_invitation: "decision_case" },
-      redirectTo,
+      redirectTo: redirectTo.toString(),
     });
   if (inviteError || !invited.user) {
     console.error(
