@@ -23,7 +23,7 @@ const SPECIALISTS: SpecialistDefinition[] = [
     signals:
       /\b(onboard(?:ing|ed)?|commission(?:ing|ed)?|asset acceptance|operational readiness|maintenance readiness|production handover|reliability growth|ramp-up|ramp up)\b/i,
     brief:
-      "Build a governed lifecycle from requirements and exact configuration through compliance, baseline condition, maintenance and logistics readiness, competency, controlled commissioning, reliability growth, deficiency closure, and final production handover. For each gate, identify the configuration-specific evidence, decision owner, and hold or acceptance criteria. Show who owns open deficiencies at handover and what must be verified at the first maintenance review. Use only supplied or approved legal, OEM, and site requirements.",
+      "Build a governed lifecycle from requirements and exact configuration through compliance, baseline condition, maintenance and logistics readiness, competency, controlled commissioning, reliability growth, deficiency closure, and final production handover. Give the complete gate sequence and final handover decision first, including residual risks, unresolved deficiencies, accountable owners and acceptance evidence. Expand individual gates after the handover path is complete. For each gate, identify the configuration-specific evidence, decision owner, and hold or acceptance criteria. Show who owns open deficiencies at handover and what must be verified at the first maintenance review. Use only supplied or approved legal, OEM, and site requirements.",
     claimTypes: [
       "analysis_method",
       "component_structure",
@@ -53,7 +53,7 @@ const SPECIALISTS: SpecialistDefinition[] = [
     id: "fmea-rcm-pm",
     label: "FMEA / RCM / PM strategy specialist",
     signals:
-      /\b(fmea|fmeca|rcm|maintenance strategy|pm |preventive|inspection interval|task interval|p-f interval|proof test|on-condition|condition-based|failure mode|hidden failure)\b/i,
+      /\b(fmea|fmeca|rcm|maintenance strategy|pm |preventive|inspection interval|task interval|p-f interval|proof[- ]test(?:s|ing)?|on-condition|condition-based|failure mode|hidden failure)\b/i,
     brief:
       "Start with functions, functional failures, failure modes, effects, consequences, and task technical applicability. Reject calendar changes based only on zero recorded failures. Tie intervals to failure behaviour, detection capability, P-F interval or proof-test evidence, and consequence-based approval.",
     claimTypes: ["analysis_method", "failure_behaviour", "maintenance_task"],

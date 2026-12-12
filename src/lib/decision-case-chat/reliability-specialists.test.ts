@@ -45,6 +45,15 @@ describe("reliability specialist orchestration", () => {
     },
   );
 
+  it.each(["proof-test", "proof testing", "proof tests"])(
+    "routes standalone %s questions to maintenance strategy",
+    subject => {
+      const ids = selectReliabilitySpecialists("What evidence supports this " + subject + "?")
+        .map(specialist => specialist.id);
+      expect(ids).toContain("fmea-rcm-pm");
+    },
+  );
+
   it("uses a senior generalist for an unclassified reliability question", () => {
     const specialists = selectReliabilitySpecialists(
       "What should I consider before making this decision?",
