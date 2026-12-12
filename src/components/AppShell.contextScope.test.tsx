@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { AppShell } from "./AppShell";
 import { useOperatingSiteScope } from "./sync-context/OperatingSiteScope";
-import type { UserContext } from "../services/platform";
+import { platformService, type UserContext } from "../services/platform";
 
 const {
   auth,
@@ -287,4 +287,18 @@ describe("AppShell owns the one live Context site scope", () => {
     );
     expect(screen.getByTestId("scope")).toHaveTextContent('"siteId":"site-a"');
   });
+});
+
+it("shows a pending sign-out and lets the user retry a failed request", async () => {
+  let fail!: (reason: Error) => void;
+  vi.mocked(platformService.signOut).mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+  render(tree());
+  const button = await screen.findByRole("button", { name: "Sign out" });
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  await act(async () => fail(new Error("Connection lost")));
+  expect(screen.getByRole("alert")).toHaveTextContent("Sign-out failed. Try again.");
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(platformService.signOut).toHaveBeenCalledTimes(2);
 });
