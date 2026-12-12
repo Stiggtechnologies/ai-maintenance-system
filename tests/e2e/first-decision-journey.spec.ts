@@ -354,8 +354,17 @@ test("21 negative — another tenant cannot open the case", async ({ browser }) 
   const foreign = await foreignContext.newPage();
   try {
     await signIn(foreign, FOREIGN);
+    const lookup = foreign.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === "GET"
+        && url.pathname === "/rest/v1/cowork_workspaces"
+        && url.searchParams.get("id") === `eq.${caseId}`;
+    });
     await foreign.goto(`/get-started?case=${caseId}&industry=mining&view=evaluation`);
-    await expect(foreign.getByText(QUESTION, { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    const response = await lookup;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual([]);
+    await expect(foreign.getByText(QUESTION, { exact: true })).toHaveCount(0);
     await expect(foreign.getByText(MANUAL_EVIDENCE)).toHaveCount(0);
   } finally {
     await foreignContext.close();
