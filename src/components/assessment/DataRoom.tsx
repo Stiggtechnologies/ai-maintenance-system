@@ -717,8 +717,8 @@ export function DataRoom({
                       } finally {
                         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                       }
-                    } catch {
-                      setError("Could not retrieve the cited export for this account.");
+                    } catch (caught) {
+                      setError(caught instanceof Error ? caught.message : "Could not retrieve the cited export for this account.");
                     } finally {
                       setBusy(null);
                     }
@@ -726,6 +726,9 @@ export function DataRoom({
                 >
                   Download cited export
                 </button>
+              )}
+              {!/^[0-9a-f]{64}$/i.test(citedSource.content_sha256 ?? "") && (
+                <p className="mt-1 text-sm text-amber-200">No verifiable content fingerprint was recorded for this export.</p>
               )}
               {citation.record_reference && (
                 <p className="mt-1 text-sm text-slate-300">Record reference: {citation.record_reference}</p>

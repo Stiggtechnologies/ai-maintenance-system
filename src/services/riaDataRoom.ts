@@ -223,7 +223,7 @@ export interface SourceProfile {
   columns: Record<string, unknown>;
 }
 
-/** sha-256 of the file, computed in the browser. Null where unavailable. */
+/** SHA-256 of decoded CSV text, as recorded by browser profiling. */
 export async function fingerprint(text: string): Promise<string | null> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return null;
@@ -646,6 +646,12 @@ export async function downloadCitedExport(
     throw new Error("The original export is unavailable for this assessment.");
   }
   const { data, error } = await supabase.storage.from("ria-source-files").download(source.object_path);
-  if (error || !data) throw new Error("Could not retrieve the original export for this account.");
+  if (error || !data) throw new Error("Could not retrieve the cited export for this account.");
+  const expected = source.content_sha256?.toLowerCase();
+  if (expected && /^[0-9a-f]{64}$/.test(expected)) {
+    const actual = await fingerprint(await data.text());
+    if (!actual) throw new Error("Could not verify the cited export’s content fingerprint.");
+    if (actual !== expected) throw new Error("The cited export differs from its recorded content fingerprint.");
+  }
   return data;
 }

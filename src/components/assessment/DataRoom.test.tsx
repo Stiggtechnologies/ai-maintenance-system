@@ -19,6 +19,8 @@
  * sponsor whose role cannot supply data sees a success and believes their
  * export landed.
  */
+import { createHash, webcrypto } from "node:crypto";
+import { downloadCitedExport } from "../../services/riaDataRoom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataRoom } from "./DataRoom";
@@ -221,6 +223,21 @@ it("downloads the original bytes using the cited filename", async () => {
   } finally {
     click.mockRestore();
     createUrl.mockRestore();
+  }
+});
+
+it("checks a profiled export against the recorded CSV text before releasing it", async () => {
+  const text = "order_id,asset_id\nWO-203,T-04";
+  const source = { ...SOURCE, content_sha256: createHash("sha256").update(text).digest("hex") };
+  vi.stubGlobal("crypto", webcrypto);
+  try {
+    const file = { text: async () => text };
+    storageDownload.mockResolvedValueOnce({ data: file, error: null });
+    await expect(downloadCitedExport(source, ORG, ASSESSMENT)).resolves.toBe(file);
+    storageDownload.mockResolvedValueOnce({ data: { text: async () => text.replace("T-04", "T-09") }, error: null });
+    await expect(downloadCitedExport(source, ORG, ASSESSMENT)).rejects.toThrow("differs from its recorded content fingerprint");
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 
