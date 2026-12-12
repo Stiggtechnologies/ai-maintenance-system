@@ -93,7 +93,7 @@ function boundReceipt(data: unknown, commandId: string, scope: ServiceLevelScope
   return value;
 }
 
-async function editorRows(scope: ServiceLevelScope, section: "assets" | "levels" | "evidence" | "history", assetId: string | null = null): Promise<unknown[]> {
+async function editorRows(scope: ServiceLevelScope, section: "assets" | "assets_after" | "levels" | "evidence" | "history", assetId: string | null = null): Promise<unknown[]> {
   const { data, error } = await supabase.rpc("get_asset_service_level_editor", {
     p_observed_actor_id: scope.actorId,
     p_observed_organization_id: scope.organizationId,
@@ -108,7 +108,14 @@ async function editorRows(scope: ServiceLevelScope, section: "assets" | "levels"
 }
 
 export async function listServiceLevelAssets(scope: ServiceLevelScope): Promise<ServiceLevelAsset[]> {
-  return await editorRows(scope, "assets") as ServiceLevelAsset[];
+  const assets: ServiceLevelAsset[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await editorRows(scope, cursor ? "assets_after" : "assets", cursor) as ServiceLevelAsset[];
+    assets.push(...page);
+    if (page.length < 500) return assets;
+    cursor = page[page.length - 1].id;
+  }
 }
 
 export async function listAssetServiceLevels(scope: ServiceLevelScope): Promise<AssetServiceLevel[]> {

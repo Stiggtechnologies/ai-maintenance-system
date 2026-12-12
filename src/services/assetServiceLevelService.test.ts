@@ -36,6 +36,18 @@ describe("observed-context service consequence SDK", () => {
     else await listServiceLevelEvidence(assetId, scope);
     expect(rpc).toHaveBeenCalledWith("get_asset_service_level_editor", expect.objectContaining({ p_section: section, p_observed_actor_id: scope.actorId, p_observed_organization_id: scope.organizationId }));
   });
+  it("includes later fleet assets through the same observed workspace", async () => {
+    const first = Array.from({ length: 500 }, (_, i) => ({ id: String(i), name: "Pump " + i, tag: null }));
+    const last = { id: "500", name: "Turbine", tag: "T-1" };
+    const context = { actor_id: scope.actorId, organization_id: scope.organizationId };
+    rpc.mockResolvedValueOnce({ data: { ...context, section: "assets", rows: first }, error: null })
+      .mockResolvedValueOnce({ data: { ...context, section: "assets_after", rows: [last] }, error: null });
+    expect(await listServiceLevelAssets(scope)).toEqual([...first, last]);
+    expect(rpc).toHaveBeenLastCalledWith("get_asset_service_level_editor", {
+      p_observed_actor_id: scope.actorId, p_observed_organization_id: scope.organizationId,
+      p_section: "assets_after", p_asset_id: "499",
+    });
+  });
   it("rejects an otherwise valid read envelope from a stale JWT identity", async () => {
     rpc.mockResolvedValue({ data: { actor_id: "different JWT actor", organization_id: scope.organizationId, section: "assets", rows: [] }, error: null });
     await expect(listServiceLevelAssets(scope)).rejects.toThrow();
