@@ -25,3 +25,5 @@ begin
 end
 $fixture$;
 commit;
+
+\ir asset-commissioning-evidence.sql
