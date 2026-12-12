@@ -505,6 +505,14 @@ describe("P1 Decision Case trust", () => {
     ).toThrow(/date or left blank/i);
   });
 
+  it("keeps the last work order in an embedded file excerpt", () => {
+    const body = "WO-201: synthetic completed repair\n".repeat(25) + "WO-208: changed seals";
+    const built = buildSpineDecisionCase({ question, intent: "solve" });
+    const next = attachSpineEvidence(built, "work_history", "upload_file", body);
+    expect(next.evidence[0].finding).toBe(body);
+    expect(next.evidence[0].summary.length).toBeLessThan(body.length);
+  });
+
   it("cites only evidence already on the case", () => {
     const built = buildSpineDecisionCase({ question, intent: "solve" });
     expect(provenanceFromCase(built).cites).toEqual([]);

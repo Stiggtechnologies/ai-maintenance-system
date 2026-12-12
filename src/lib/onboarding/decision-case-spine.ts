@@ -601,7 +601,7 @@ export function attachSpineEvidence(
     quality: "medium",
     state: "Manually supplied",
     record: `Spine ${method}`,
-    finding: text.slice(0, 400),
+    finding: text.slice(0, 5000),
     lineage: `Customer-supplied · ${method} · ${now}`,
     sourceSystem:
       method === "connect_source" ? "Connection attempted" : "Manual / file",

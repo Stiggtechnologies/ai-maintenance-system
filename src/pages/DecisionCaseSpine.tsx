@@ -996,6 +996,9 @@ export function DecisionCaseSpine({
             placeholder="Paste notes, a CSV excerpt, or review extracted file text before adding it."
             className="mt-3 w-full rounded-xl border border-white/10 bg-[#080c10] px-3 py-2 text-sm text-white"
           />
+          {evidenceBody.trim().length > 5000 && (
+            <p role="status">The case will retain the first 5,000 characters of this excerpt.</p>
+          )}
           <button
             type="button"
             data-testid="spine-add-evidence"
