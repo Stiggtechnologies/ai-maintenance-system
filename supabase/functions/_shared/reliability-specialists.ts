@@ -46,7 +46,7 @@ const SPECIALISTS: SpecialistDefinition[] = [
     signals:
       /\b(mtbf|mttf|mttr|availability|reliability|maintainability|failure rate|hazard|weibull|poisson|confidence bound|mission reliability|ram\b)/i,
     brief:
-      "Validate the population, exposure, event boundary, censoring, repair-time definition, units, and model assumptions before calculating. Show formulas and arithmetic. State what the result can and cannot prove, and refuse invalid precision when denominators or event definitions are missing.",
+      "Validate the population, exposure, event boundary, censoring, repair-time definition, units, and model assumptions before calculating. Show formulas and arithmetic. State what the result can and cannot prove, and refuse invalid precision when denominators or event definitions are missing. For repairable equipment, total operating exposure divided by qualifying failures is a descriptive MTBF. Using it to predict future failures needs a justified hazard model. Separate failure consequence from frequency. If exposure is missing, identify the operating records and failure history needed before comparing repair and replacement.",
     claimTypes: ["analysis_method", "failure_behaviour"],
   },
   {
@@ -62,9 +62,9 @@ const SPECIALISTS: SpecialistDefinition[] = [
     id: "condition-monitoring",
     label: "Condition monitoring specialist",
     signals:
-      /\b(vibration|oil sample|lubricant|thermography|ultrasound|sensor|historian|calibration|alarm|trip setpoint|trend|condition monitoring)\b/i,
+      /\b(vibration|oil analys(?:is|es)|oil samples?|lubricants?|thermography|ultrasound|sensor|historian|calibration|alarm|trip setpoint|trend|condition monitoring)\b/i,
     brief:
-      "Check measurement-chain integrity, sampling conditions, alarm provenance, baselines, operating-state normalization, and coverage gaps. Distinguish a trustworthy physical observation from a sensor, scaling, logic, or data-quality problem.",
+      "Check measurement-chain integrity, sampling conditions, alarm provenance, baselines, operating-state normalization, and coverage gaps. Distinguish a trustworthy physical observation from a sensor, scaling, logic, or data-quality problem. When indicators disagree, distinguish observations from reported interpretations. Order the next checks by what they can discriminate, starting with measurement validity, and reserve any ranking of physical causes for evidence that supports it.",
     claimTypes: [
       "failure_behaviour",
       "component_structure",

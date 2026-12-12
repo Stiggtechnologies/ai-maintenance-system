@@ -81,3 +81,8 @@ describe("reliability specialist orchestration", () => {
     );
   });
 });
+
+it("routes oil analysis to condition monitoring without requiring another sensor keyword", () => {
+  const selected = selectReliabilitySpecialists("How should I interpret this oil analysis?");
+  expect(selected.map(specialist => specialist.id)).toContain("condition-monitoring");
+});
