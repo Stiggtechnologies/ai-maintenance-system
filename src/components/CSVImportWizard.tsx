@@ -550,7 +550,7 @@ export function CSVImportWizard({
                           : "text-yellow-700"
                       }`}
                     >
-                      {result.success} assets imported
+                      {result.success} {result.success === 1 ? "asset" : "assets"} imported
                       {result.skipped > 0 &&
                         `, ${result.skipped} skipped as already existing`}
                       {result.failed > 0 && `, ${result.failed} failed`}

@@ -90,3 +90,34 @@ test("asset owner closes the final synthetic requirement and the signer survives
   await expect(gate.getByText(/Asset go-live approved by Avery Cole/)).toBeVisible();
   await expect(gate.getByRole("button", { name: "Approve go-live" })).toHaveCount(0);
 });
+
+test("new evaluation customer creates a workspace and imports its first asset from the onboarding link", async ({ page }) => {
+  assertLocalBackend();
+  const id = crypto.randomUUID();
+  const name = "Synthetic packaging conveyor " + id;
+  const tag = "CONV-" + id;
+  await page.goto("/onboarding");
+  await page.getByRole("link", { name: /Customer workspace.*Sign in/i }).click();
+  await page.getByRole("link", { name: "Create a workspace", exact: true }).click();
+  await expect(page).toHaveURL(/returnTo=%2Fonboarding/);
+  await page.getByLabel("Full Name", { exact: true }).fill("Synthetic commissioning lead");
+  await page.getByLabel("Company", { exact: true }).fill("Synthetic packaging " + id);
+  await page.getByLabel("Role", { exact: true }).selectOption("reliability");
+  await page.getByLabel("Industry", { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel("Work Email", { exact: true }).fill("first-asset-" + id + "@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("Ci-only!" + id);
+  await page.getByRole("button", { name: "Continue Reliability Engineer", exact: true }).click();
+  await expect(page.getByText(/No assets in onboarding yet/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Open asset register" }).click();
+  await page.getByRole("button", { name: "Import CSV" }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "first-asset.csv", mimeType: "text/csv", buffer: Buffer.from("name,tag\n" + name + "," + tag),
+  });
+  await page.getByRole("button", { name: "Import Assets", exact: true }).click();
+  await expect(page.getByText("1 asset imported", { exact: true })).toBeVisible();
+  await page.goto("/assets");
+  await page.getByRole("heading", { name, exact: true }).click();
+  await page.getByRole("link", { name: "Open onboarding checklist" }).click();
+  await expect(page.getByRole("heading", { name: "Go-live gate — " + name })).toBeVisible();
+  await expect(page.getByTestId("approve-golive")).toBeDisabled();
+});
