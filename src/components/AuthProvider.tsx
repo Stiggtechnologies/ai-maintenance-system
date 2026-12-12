@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let revision = 0;
     let profileTimer: ReturnType<typeof setTimeout>;
+    let signInAuditTimer: ReturnType<typeof setTimeout>;
     let activeUserId: string | undefined;
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       if (activeUserId !== userId) {
+        clearTimeout(signInAuditTimer);
         setProfile(null);
         setLoading(Boolean(userId));
       }
@@ -56,6 +58,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
         return;
       }
+      if (event === "SIGNED_IN") {
+        clearTimeout(signInAuditTimer);
+        signInAuditTimer = setTimeout(() => {
+          void recordSecurityEvent("sign_in", "Signed in");
+        }, 0);
+      }
       // Auth listeners run under the session lock. Read the profile after it is released.
       profileTimer = setTimeout(async () => {
         try {
@@ -63,7 +71,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (current !== revision) return;
           if (error) throw error;
           setProfile(data);
-          if (event === "SIGNED_IN") void recordSecurityEvent("sign_in", "Signed in");
         } catch (error) {
           if (current === revision) console.error("Auth profile error:", error);
         } finally {
@@ -74,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       ++revision;
       clearTimeout(profileTimer);
+      clearTimeout(signInAuditTimer);
       subscription.unsubscribe();
     };
   }, []);

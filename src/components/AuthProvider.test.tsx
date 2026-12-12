@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import { recordSecurityEvent } from "../lib/securityEvents";
 import { AuthProvider, useAuth } from "./AuthProvider";
 
 const backend = vi.hoisted(() => ({
@@ -38,4 +39,22 @@ it("releases the auth callback before fetching a profile and ignores a reply aft
   expect(screen.getByText("signed out / no profile")).toBeVisible();
   view.unmount();
   expect(backend.unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("records sign-in even when another event replaces an unfinished profile read", async () => {
+  let publish!: (event: AuthChangeEvent, session: Session) => void;
+  backend.subscribe.mockImplementation(callback => {
+    publish = callback;
+    return { data: { subscription: { unsubscribe: backend.unsubscribe } } };
+  });
+  backend.read.mockImplementation(() => new Promise(() => {}));
+  const session = { user: { id: "current-user" } } as Session;
+  const view = render(<AuthProvider><CurrentUser /></AuthProvider>);
+  act(() => {
+    publish("SIGNED_IN", session);
+    publish("TOKEN_REFRESHED", session);
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+  });
+  await waitFor(() => expect(recordSecurityEvent).toHaveBeenCalledWith("sign_in", "Signed in"));
+  view.unmount();
 });
