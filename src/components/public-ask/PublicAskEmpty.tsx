@@ -426,6 +426,7 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
               Your request is in SyncAI’s assessment queue. A person will review
               the context and follow up using the work email you provided.
             </p>
+            <a className="bolt-primary-cta" href="https://syncai.ca/contact#book">Arrange a meeting with Orville</a>
             <button
               type="button"
               className="bolt-primary-cta"
