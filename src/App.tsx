@@ -233,6 +233,10 @@ function ApplicationRoutes() {
     setCurrentPage("app");
   };
 
+  useEffect(() => {
+    if (location.pathname !== "/signin") signInTransition.current = null;
+  }, [location.pathname]);
+
   const handleSignInSuccess = useCallback(() => {
     if (signInTransition.current) return signInTransition.current;
     const transition = (async () => {
@@ -274,18 +278,18 @@ function ApplicationRoutes() {
             window.localStorage,
             window.sessionStorage,
           );
-          window.location.assign(destination);
+          navigate(destination, { replace: true });
           return;
         } catch {
           // Keep the staged case in this tab so a transient failure can be
           // retried without losing the public Decision Case.
         }
       }
-      window.location.assign(signInReturnTo);
+      navigate(signInReturnTo, { replace: true });
     })();
     signInTransition.current = transition;
     return transition;
-  }, [signInReturnTo]);
+  }, [navigate, signInReturnTo]);
 
   if (loading) return <LoadingScreen />;
 

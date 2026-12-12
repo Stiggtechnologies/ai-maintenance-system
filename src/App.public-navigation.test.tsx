@@ -33,9 +33,10 @@ vi.mock("./lib/supabase", () => ({
   supabase: {
     auth: {
       getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
-      onAuthStateChange: vi.fn(() => ({
-        data: { subscription: { unsubscribe: vi.fn() } },
-      })),
+      onAuthStateChange: vi.fn((callback) => {
+        callback("INITIAL_SESSION", null);
+        return { data: { subscription: { unsubscribe: vi.fn() } } };
+      }),
     },
   },
 }));
