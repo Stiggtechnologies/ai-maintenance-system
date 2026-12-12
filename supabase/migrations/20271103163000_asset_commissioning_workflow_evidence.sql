@@ -17,7 +17,7 @@ begin
   -- A human attestation or exemption remains an explicit commissioning decision.
   -- Machine-derived workflow claims require linked records in this asset's scope.
   with reviewed_work as (
-    select w.status, w.closed_at
+    select w.status, coalesce(w.closed_at, w.completed_at) as closed_at
     from condition_alerts al
     join work_orders w on w.asset_id = al.asset_id and w.organization_id = al.organization_id
       and (w.id = al.work_order_id or (al.work_order_id is null and w.recommendation_id = al.recommendation_id))

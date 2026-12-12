@@ -43,10 +43,20 @@ begin
     or not (missing @> jsonb_build_array(jsonb_build_object('key',closeout))) then
     raise exception 'Reviewed open work must satisfy only the workflow check';
   end if;
-  update work_orders set status='completed',closed_at=now() where id=work;
+  update work_orders set status='completed' where id=work;
+  missing := get_golive_readiness(target)->'missing';
+  if not (missing @> jsonb_build_array(jsonb_build_object('key',closeout))) then
+    raise exception 'A completion label without a recorded closeout satisfied the round trip';
+  end if;
+  update work_orders set closed_at=now() where id=work;
   missing := get_golive_readiness(target)->'missing';
   if missing @> jsonb_build_array(jsonb_build_object('key',closeout)) then
     raise exception 'Recorded closeout of the reviewed order did not satisfy the round trip';
+  end if;
+  update work_orders set completed_at=closed_at,closed_at=null where id=work;
+  missing := get_golive_readiness(target)->'missing';
+  if missing @> jsonb_build_array(jsonb_build_object('key',closeout)) then
+    raise exception 'Recovery work completion was not recognized';
   end if;
 end
 $test$;
