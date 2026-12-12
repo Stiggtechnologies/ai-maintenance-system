@@ -1,0 +1,8 @@
+{{ if and (eq .Data.syncai_invitation "decision_case") .RedirectTo }}
+<h2>Review a case in SyncAI</h2>
+<p>A member of your workspace invited you to review a maintenance decision. Open the invitation to confirm your email address and view the case.</p>
+<p><a href="{{ .RedirectTo }}#review_invite={{ .TokenHash }}">Open review invitation</a></p>
+{{ else }}
+<h2>Join your SyncAI workspace</h2>
+<p><a href="{{ .ConfirmationURL }}">Accept invitation</a></p>
+{{ end }}

@@ -759,6 +759,9 @@ jobs:
           supabase stop --all --no-backup || true
           docker system df
 
+      - name: Configure the disposable invitation service for the browser origin
+        run: echo 'ALLOWED_ORIGIN=http://localhost:5173' >> supabase/functions/.env
+
       - name: Start local Supabase (fresh migration chain + demo data)
         run: bash scripts/ci-start-supabase.sh /tmp/e2e-supabase-start.log /tmp/e2e-supabase-diagnostics.txt
 

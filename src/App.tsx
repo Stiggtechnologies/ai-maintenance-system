@@ -87,6 +87,7 @@ import { ApprovalQueue } from "./components/ApprovalQueue";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { useAuth } from "./components/AuthProvider";
 import { getRoleHome } from "./lib/roleNavigation";
+import { ReviewInvitation } from "./pages/ReviewInvitation";
 import { hasWorkspaceMembership } from "./lib/auth";
 import { ReliabilityCopilotPage } from "./pages/ReliabilityCopilotPage";
 import { FirstCustomerPilotPage } from "./pages/FirstCustomerPilotPage";
@@ -340,7 +341,12 @@ function ApplicationRoutes() {
         <Route
           path="/signin"
           element={
-            isAuthenticated && signInApproved && !isPasswordRecovery ? (
+            new URLSearchParams(location.hash.slice(1)).has("review_invite") ? (
+              <ReviewInvitation
+                tokenHash={new URLSearchParams(location.hash.slice(1)).get("review_invite") ?? ""}
+                returnTo={signInReturnTo}
+              />
+            ) : isAuthenticated && signInApproved && !isPasswordRecovery ? (
               <AuthenticatedSignInTransition complete={handleSignInSuccess} />
             ) : (
               <Login

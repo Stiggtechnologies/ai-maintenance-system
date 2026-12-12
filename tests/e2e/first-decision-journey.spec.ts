@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { stageReviewerInvitation, readReviewerLink } from "./fixtures/reviewer-inbox";
 import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
 
 /**
@@ -24,6 +25,8 @@ const SECOND_EVIDENCE = "Synthetic second note recorded after the stale-write re
 const EXPECTED = "Synthetic expected result: inspection completed and finding recorded";
 const ACTUAL = "Synthetic measured result: inspection completed, finding recorded by the verification owner";
 
+// The recipient test opens a single-use sign-in link. Keep it out of replay artifacts.
+test.use({ trace: "off" });
 test.describe.configure({ mode: "serial" });
 
 async function openCase(page: Page, caseId: string) {
@@ -365,7 +368,30 @@ test.fixme("15 — approved source mappings for the selected site, asset and com
   // Needs a governed source mapping for a selected site/asset/component in the
   // demo tenant; no mapping fixture exists for the journey yet.
 });
-test.fixme("20 — invitation submitted, delivered, accepted and active states (refusal paths are witnessed above)", () => {
+test.fixme("20 — administrator submits through the AAL2-protected sender UI", () => {
   // Sending requires an AAL2 administrator session and a mail provider; the
   // local stack has neither, and delivery must not be simulated.
+});
+
+test.describe("recipient-side workspace invitation", () => {
+
+  test("a new viewer accepts the captured email and opens the saved case in a clean browser", async ({ page }) => {
+    assertLocalBackend();
+    test.skip(process.env.GITHUB_ACTIONS !== "true", "requires the disposable email fixture");
+    expect(caseId).toBeTruthy();
+    const email = await stageReviewerInvitation(caseId);
+    let href: string | null = null;
+    await expect.poll(async () => {
+      href = await readReviewerLink(email);
+      return Boolean(href);
+    }).toBe(true);
+    await page.goto(href!);
+    await page.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(page.getByTestId("decision-case-spine")).toBeVisible({ timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get("case")).toBe(caseId);
+    await expect(page.getByTestId("spine-proof-body")).toContainText(EXPECTED);
+    await page.getByTestId("spine-refresh-invite").click();
+    await expect(page.getByTestId("spine-invite-status")).toContainText(email + " · active");
+    await expect(page.getByTestId("spine-required-person-approval")).toHaveCount(0);
+  });
 });
