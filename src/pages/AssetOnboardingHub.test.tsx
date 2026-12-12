@@ -52,3 +52,28 @@ it("does not open another asset when the checklist link is unavailable in this w
   expect(onboarding.getGoliveReadiness).not.toHaveBeenCalled();
   expect(onboarding.getOnboardingChecklist).not.toHaveBeenCalled();
 });
+
+it("shows the missing work-order closeout even when an older checklist claimed success", async () => {
+  const key = "s13_wo_integration_verified";
+  vi.mocked(onboarding.getOnboardingOverview).mockResolvedValue([{
+    asset_id: "pump", status: "in_progress", completion_pct: 100, human_required_count: 0,
+    approved_by_label: null, approved_at: null, updated_at: "",
+    asset: { id: "pump", name: "Cooling pump", tag: "P-1", asset_class: "pump", criticality: null },
+  }]);
+  vi.mocked(onboarding.getOnboardingChecklist).mockResolvedValue([{
+    id: "item", asset_id: "pump", requirement_key: key, status: "auto_filled",
+    value: "Round trip already verified", source: "work_order_history", confidence: "high", note: null, filled_at: null,
+    requirement: { key, section_number: 13, section_title: "Work management", item_label: "Work order integration verified",
+      hint: null, fill_strategy: "derived", required_for_golive: true, sort_order: 1 },
+  }]);
+  vi.mocked(onboarding.getGoliveReadiness).mockResolvedValue({
+    ready: false, required: 1, satisfied: 0, workflow_checks: { [key]: "pending" },
+    missing: [{ key, label: "Work order integration verified", section: "Work management", status: "pending" }],
+  });
+  render(<MemoryRouter><AssetOnboardingHub /></MemoryRouter>);
+  await screen.findByText(/0 of 1 go-live requirements satisfied/);
+  fireEvent.click(screen.getByRole("button", { name: /Work management/ }));
+  expect(screen.getByText("Record closeout of the work order linked to a reviewed alert.")).toBeVisible();
+  expect(screen.queryByText("Round trip already verified")).toBeNull();
+  expect(screen.getByTestId("approve-golive")).toBeDisabled();
+});

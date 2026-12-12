@@ -54,6 +54,9 @@ begin
     'required', count(*),
     'satisfied', count(*) filter (where satisfied),
     'ready', count(*) > 0 and count(*) = count(*) filter (where satisfied),
+    'workflow_checks', jsonb_object_agg(key, status) filter (
+      where key in ('s12_alert_workflow_tested','s13_wo_integration_verified')
+    ),
     'missing', coalesce(jsonb_agg(jsonb_build_object(
       'key', key, 'label', item_label, 'section', section_title, 'status', status
     ) order by section_number, sort_order, key) filter (where not satisfied), '[]'::jsonb)

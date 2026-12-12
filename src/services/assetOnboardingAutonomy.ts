@@ -69,6 +69,7 @@ export interface OnboardingAssetOverview {
 }
 
 export interface GoliveReadiness {
+  workflow_checks?: Record<string, OnboardingItemStatus> | null;
   required: number;
   satisfied: number;
   ready: boolean;

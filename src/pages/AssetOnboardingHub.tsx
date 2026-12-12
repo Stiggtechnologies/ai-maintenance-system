@@ -184,13 +184,22 @@ export function AssetOnboardingHub() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const selectedItems = useMemo(
-    () => (checklist.data ?? []).filter(item => item.asset_id === selectedId),
-    [checklist.data, selectedId],
-  );
   const selectedReadiness = readiness.data && readiness.data.assetId === selectedId && !readiness.error
     ? readiness.data.result
     : null;
+  const selectedItems = useMemo(() => (checklist.data ?? [])
+    .filter(item => item.asset_id === selectedId)
+    .map(item => {
+      const status = selectedReadiness?.workflow_checks?.[item.requirement_key];
+      if (status !== "auto_filled" && status !== "pending") return item;
+      const closed = item.requirement_key === "s13_wo_integration_verified";
+      const value = status === "pending"
+        ? (closed ? "Record closeout of the work order linked to a reviewed alert."
+          : "Link a reviewed alert to a work order for this asset.")
+        : (closed ? "The reviewed alert links to a completed work order with a recorded closeout."
+          : "The reviewed alert links to a work order for this asset.");
+      return { ...item, status: status === "pending" && isItemHumanQueue(item.status) ? item.status : status, value };
+    }), [checklist.data, selectedId, selectedReadiness]);
   const sections = useMemo(() => groupChecklistBySection(selectedItems), [selectedItems]);
   const humanQueue = useMemo(
     () => selectedItems.filter(item => isItemHumanQueue(item.status)),
