@@ -26,6 +26,7 @@ import { DataRoom } from "./DataRoom";
 const rpc = vi.fn();
 const from = vi.fn();
 const storageRemove = vi.fn();
+const storageDownload = vi.fn();
 
 vi.mock("../../lib/supabase", () => ({
   supabase: {
@@ -36,6 +37,7 @@ vi.mock("../../lib/supabase", () => ({
       from: () => ({
         remove: (...args: unknown[]) => storageRemove(...args),
         upload: vi.fn(),
+        download: storageDownload,
       }),
     },
   },
@@ -201,7 +203,33 @@ it("resolves a finding citation by source identity, including retired sources", 
   expect(target.getByText(RETIRED_SOURCE.file_name)).toBeInTheDocument();
   expect(target.getByText("Record reference: PM-18")).toBeInTheDocument();
   expect(target.getByText("Source retired")).toBeInTheDocument();
+  expect(target.queryByRole("button", { name: "Download cited export" })).toBeNull();
   expect(target.queryByText(SOURCE.file_name)).toBeNull();
+});
+
+it("downloads the original bytes using the cited filename", async () => {
+  const file = new Blob(["order_id\nWO-201"], { type: "text/csv" });
+  storageDownload.mockResolvedValueOnce({ data: file, error: null });
+  const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-export");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Download cited export" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(createUrl).toHaveBeenCalledWith(file);
+    expect(click.mock.contexts[0]).toHaveProperty("download", SOURCE.file_name);
+  } finally {
+    click.mockRestore();
+    createUrl.mockRestore();
+  }
+});
+
+it("requests the cited export and reports a storage refusal", async () => {
+  storageDownload.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } });
+  renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Download cited export" }));
+  expect(storageDownload).toHaveBeenCalledWith(SOURCE.object_path);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not retrieve the cited export");
 });
 
 it("reports an unavailable cited source without substituting another file", async () => {

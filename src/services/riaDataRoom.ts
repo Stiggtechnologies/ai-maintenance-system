@@ -632,3 +632,20 @@ export async function uploadSource(
     };
   }
 }
+
+
+/** Retrieve the original export using the reviewer's authenticated storage session. */
+export async function downloadCitedExport(
+  source: DataRoomSource,
+  organizationId: string,
+  assessmentId: string,
+): Promise<Blob> {
+  const [org, assessment, filename, ...extra] = source.object_path.split("/");
+  if (source.deleted_at || !source.raw_retained || org !== organizationId ||
+      assessment !== assessmentId || !filename || extra.length > 0) {
+    throw new Error("The original export is unavailable for this assessment.");
+  }
+  const { data, error } = await supabase.storage.from("ria-source-files").download(source.object_path);
+  if (error || !data) throw new Error("Could not retrieve the original export for this account.");
+  return data;
+}

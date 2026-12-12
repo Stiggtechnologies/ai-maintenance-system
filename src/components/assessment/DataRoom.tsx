@@ -33,6 +33,7 @@ import {
   type DatasetSlot,
   type Readiness,
   answerClarification,
+  downloadCitedExport,
   loadCanonicalAssets,
   loadDataRoom,
   openClarification,
@@ -697,6 +698,35 @@ export function DataRoom({
             <>
               <p className="mt-2 text-sm text-teal-200">{citedSource.file_name}</p>
               {citedSource.deleted_at && <p className="text-sm text-amber-200">Source retired</p>}
+              {!citedSource.deleted_at && citedSource.raw_retained && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  className="mt-2 rounded-md border border-white/15 px-3 py-2 text-sm text-white"
+                  onClick={async () => {
+                    setBusy("download-citation");
+                    setError("");
+                    try {
+                      const file = await downloadCitedExport(citedSource, organizationId, assessmentId);
+                      const url = URL.createObjectURL(file);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = citedSource.file_name;
+                      try {
+                        link.click();
+                      } finally {
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }
+                    } catch {
+                      setError("Could not retrieve the cited export for this account.");
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                >
+                  Download cited export
+                </button>
+              )}
               {citation.record_reference && (
                 <p className="mt-1 text-sm text-slate-300">Record reference: {citation.record_reference}</p>
               )}
