@@ -766,7 +766,10 @@ test("public first decision retains full evidence through auth and reports faile
   expect(returned.searchParams.get("view")).toBe("evaluation");
   expect(workspaceCreates).toBe(1);
   await expect(page.getByText(question,{exact:true}).first()).toBeVisible();
-  await expect(page.getByText(new RegExp(evidence)).first()).toBeVisible();
+  const excerpt = page.locator("details").filter({ has: page.locator("pre", { hasText: evidence }) });
+  await excerpt.locator("summary").click();
+  await expect(excerpt.locator("pre")).toBeVisible();
+  await expect(excerpt.locator("pre")).toHaveText(evidence);
   await expect(page.getByTestId("spine-proof-body")).toContainText("Intent is coordinate");
   await expect(page.getByTestId("spine-proof-body")).toContainText(evidence);
   await expect(page.getByTestId("spine-save-workspace")).toHaveText(/Save to workspace|Save updates/);
