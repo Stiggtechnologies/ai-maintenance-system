@@ -334,6 +334,7 @@ export function DecisionCaseWorkspacePage({
   );
   const [attachment, setAttachment] = useState<AttachmentProfile | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [includeFullExtract, setIncludeFullExtract] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -743,8 +744,24 @@ export function DecisionCaseWorkspacePage({
       setAttachmentError(result.error);
       return;
     }
+    setIncludeFullExtract(false);
     setAttachment(result);
   };
+
+  const attachmentScope = attachment && (
+    <span>
+      {includeFullExtract
+        ? `All ${attachment.rowCount} rows will be sent`
+        : `${attachment.sampleRows.length} of ${attachment.rowCount} rows sampled`}
+      {attachment.fullExtract && (
+        <label>
+          <input type="checkbox" checked={includeFullExtract}
+            onChange={(event) => setIncludeFullExtract(event.target.checked)} />
+          Send the full extract
+        </label>
+      )}
+    </span>
+  );
 
   const sendMessage = async (suggestion?: string) => {
     if (publicMode && photo) {
@@ -760,13 +777,17 @@ export function DecisionCaseWorkspacePage({
     // The attachment profile is prepended rather than hidden, so the message
     // in the transcript is exactly what was sent — the person can audit it.
     const text = [
-      attachment ? formatAttachmentForMessage(attachment) : "",
+      attachment ? formatAttachmentForMessage(attachment, includeFullExtract) : "",
       photoLine,
       typed,
     ]
       .filter(Boolean)
       .join("\n\n");
     if (!text || replying) return;
+    if (attachment && includeFullExtract && text.length > 2387) {
+      setAttachmentError("Shorten the question so the full extract fits in this message.");
+      return;
+    }
     if (
       active.billingMode === "paused" ||
       (!publicMode &&
@@ -1198,9 +1219,7 @@ export function DecisionCaseWorkspacePage({
                   <Paperclip size={13} />
                   <span className="dw-attach-name">{attachment.name}</span>
                   <span className="dw-attach-meta">
-                    {attachment.rowCount.toLocaleString()} rows ×{" "}
-                    {attachment.headers.length} cols · column names and{" "}
-                    {attachment.sampleRows.length} sample rows will be included
+                    {attachmentScope}
                   </span>
                   <button
                     type="button"
@@ -1590,8 +1609,7 @@ export function DecisionCaseWorkspacePage({
                     <span>
                       <Paperclip size={14} />
                       <strong>{attachment.name}</strong>
-                      {attachment.rowCount.toLocaleString()} rows · sampled for
-                      this question
+                      {attachmentScope}
                       <button
                         type="button"
                         onClick={() => setAttachment(null)}
@@ -1866,10 +1884,7 @@ export function DecisionCaseWorkspacePage({
                       <Paperclip size={13} />
                       <span className="dw-attach-name">{attachment.name}</span>
                       <span className="dw-attach-meta">
-                        {attachment.rowCount.toLocaleString()} rows ×{" "}
-                        {attachment.headers.length} cols · column names and{" "}
-                        {attachment.sampleRows.length} sample rows will be
-                        included
+                        {attachmentScope}
                       </span>
                       <button
                         type="button"

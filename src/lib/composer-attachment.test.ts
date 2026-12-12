@@ -83,6 +83,18 @@ describe("formatAttachmentForMessage", () => {
     expect(msg).toMatch(/the file itself stayed in the browser/i);
   });
 
+  it("includes later records and entire cells only when the full extract is selected", async () => {
+    const rows = Array.from({ length: 9 }, (_, i) => `WO-${i + 1},${"x".repeat(75)}`);
+    const source = ["order,description", ...rows].join("\n");
+    const profile = await profileAttachment(file("orders.csv", source));
+    if (isRefusal(profile)) throw new Error(profile.error);
+    expect(formatAttachmentForMessage(profile)).not.toContain("WO-9");
+    expect(formatAttachmentForMessage(profile, true)).toContain(source);
+    const large = await profileAttachment(file("large.csv", source.repeat(4)));
+    if (isRefusal(large)) throw new Error(large.error);
+    expect(large.fullExtract).toBeUndefined();
+  });
+
   it("truncates long cells so one wide column cannot dump the row", async () => {
     const wide = ["h1,h2", `${"z".repeat(200)},ok`].join("\n");
     const r = await profileAttachment(file("wide.csv", wide));

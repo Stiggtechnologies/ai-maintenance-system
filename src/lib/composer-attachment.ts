@@ -32,6 +32,7 @@ export interface AttachmentProfile {
   rowCount: number;
   headers: string[];
   sampleRows: string[][];
+  fullExtract?: string;
 }
 
 export interface AttachmentRefusal {
@@ -80,8 +81,10 @@ export async function profileAttachment(file: File): Promise<AttachmentResult> {
   if (file.size === 0) return { error: "That file is empty." };
 
   let rows: string[][];
+  let source: string;
   try {
-    rows = parseCSV(await file.text());
+    source = (await file.text()).trim();
+    rows = parseCSV(source);
   } catch {
     return { error: "That file could not be parsed as delimited text." };
   }
@@ -101,6 +104,7 @@ export async function profileAttachment(file: File): Promise<AttachmentResult> {
     rowCount: body.length,
     headers: headers.map((h) => h.trim()),
     sampleRows: body.slice(0, SAMPLE_ROWS),
+    fullExtract: source.length <= 1800 ? source : undefined,
   };
 }
 
@@ -109,7 +113,10 @@ export async function profileAttachment(file: File): Promise<AttachmentResult> {
  * deliberately visible in the transcript: the person can read exactly what
  * left the tab, because it is sitting in their own conversation.
  */
-export function formatAttachmentForMessage(p: AttachmentProfile): string {
+export function formatAttachmentForMessage(p: AttachmentProfile, includeAll = false): string {
+  if (includeAll && p.fullExtract) {
+    return `[Attached data — ${p.name}; all ${p.rowCount} rows]\n${p.fullExtract}`;
+  }
   const sample = p.sampleRows
     .map((r) =>
       r.map((c) => (c.length > 60 ? `${c.slice(0, 57)}…` : c)).join(" | "),
