@@ -74,8 +74,8 @@ test("asset owner closes the final synthetic requirement and the signer survives
   await owner.getByRole("button", { name: "Save", exact: true }).click();
   await expect(gate.getByText(/ready for SME approval/)).toBeVisible();
   await gate.getByRole("button", { name: "Approve go-live" }).click();
-  await expect(gate.getByText(/Live on SyncAI monitoring — approved by Avery Cole/)).toBeVisible();
+  await expect(gate.getByText(/Asset go-live approved by Avery Cole/)).toBeVisible();
   await openAsset();
-  await expect(gate.getByText(/Live on SyncAI monitoring — approved by Avery Cole/)).toBeVisible();
+  await expect(gate.getByText(/Asset go-live approved by Avery Cole/)).toBeVisible();
   await expect(gate.getByRole("button", { name: "Approve go-live" })).toHaveCount(0);
 });

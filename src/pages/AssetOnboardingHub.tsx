@@ -502,7 +502,7 @@ export function AssetOnboardingHub() {
               {selected.status === "live" ? (
                 <p className="mt-3 flex items-center gap-2 text-sm text-teal-300">
                   <CheckCircle2 className="h-4 w-4" aria-hidden />
-                  Live on SyncAI monitoring — approved by{" "}
+                  Asset go-live approved by{" "}
                   {selected.approved_by_label}
                   {selected.approved_at
                     ? ` on ${new Date(selected.approved_at).toLocaleDateString()}`
