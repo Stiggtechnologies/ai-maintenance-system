@@ -37,6 +37,15 @@ const WORK_ORDERS_WITH_A_MULTILINE_DESCRIPTION = [
 ].join("\n");
 
 describe("the record count the customer is shown", () => {
+  it("counts missing identifiers across the whole export beyond the mapping sample", async () => {
+    const rows = Array.from({ length: 2100 }, (_, index) =>
+      [index === 2099 ? "" : `WO-${index}`, "T-04"].join(","),
+    );
+    const profile = await profileFile("work_orders", ["work_order_id,asset_id", ...rows].join("\n"));
+    expect(profile.identifier_coverage).toBe(2099 / 2100);
+    expect(profile.dq_exceptions).toEqual([{ rows: 1, reason: "work_order_id is blank" }]);
+  });
+
   it("counts work orders, not lines — the shipped arithmetic did not", () => {
     const text = WORK_ORDERS_WITH_A_MULTILINE_DESCRIPTION;
     // The bug, demonstrated: one quoted line break inflates the count by one.

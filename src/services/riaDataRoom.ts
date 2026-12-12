@@ -252,7 +252,8 @@ export async function profileFile(
   const grid = parseCSV(text);
   const headers = (grid[0] ?? []).map((h) => h.trim());
   const rows = grid.slice(1);
-  const profiles = profileColumns(headers, rows);
+  // Coverage and exception counts use the entire export as their denominator.
+  const profiles = profileColumns(headers, rows, rows.length);
   const normalised = headers.map(normaliseHeader);
 
   const required = REQUIRED_FIELDS[datasetKey] ?? [];
