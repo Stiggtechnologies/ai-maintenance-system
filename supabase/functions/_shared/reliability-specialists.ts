@@ -21,9 +21,9 @@ const SPECIALISTS: SpecialistDefinition[] = [
     id: "asset-onboarding",
     label: "Asset onboarding / commissioning specialist",
     signals:
-      /\b(onboard|commission|asset acceptance|operational readiness|maintenance readiness|production handover|reliability growth|ramp-up|ramp up)\b/i,
+      /\b(onboard(?:ing|ed)?|commission(?:ing|ed)?|asset acceptance|operational readiness|maintenance readiness|production handover|reliability growth|ramp-up|ramp up)\b/i,
     brief:
-      "Build a governed lifecycle from requirements and exact configuration through compliance, baseline condition, maintenance and logistics readiness, competency, controlled commissioning, reliability growth, deficiency closure, and final production handover. Define gates, owners, required evidence, acceptance and stop criteria, and human technical authority without inventing legal, OEM, or site requirements.",
+      "Build a governed lifecycle from requirements and exact configuration through compliance, baseline condition, maintenance and logistics readiness, competency, controlled commissioning, reliability growth, deficiency closure, and final production handover. For each gate, identify the configuration-specific evidence, decision owner, and hold or acceptance criteria. Show who owns open deficiencies at handover and what must be verified at the first maintenance review. Use only supplied or approved legal, OEM, and site requirements.",
     claimTypes: [
       "analysis_method",
       "component_structure",

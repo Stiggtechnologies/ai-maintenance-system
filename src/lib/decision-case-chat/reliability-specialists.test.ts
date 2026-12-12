@@ -36,6 +36,15 @@ describe("reliability specialist orchestration", () => {
     expect(specialistClaimTypes(specialists)).toContain("nameplate_spec");
   });
 
+  it.each(["asset onboarding", "pump commissioning"])(
+    "selects the onboarding specialist for a customer's %s question",
+    (subject) => {
+      const ids = selectReliabilitySpecialists("What evidence do we need for " + subject + "?")
+        .map(specialist => specialist.id);
+      expect(ids).toContain("asset-onboarding");
+    },
+  );
+
   it("uses a senior generalist for an unclassified reliability question", () => {
     const specialists = selectReliabilitySpecialists(
       "What should I consider before making this decision?",
