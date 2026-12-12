@@ -77,3 +77,20 @@ it("shows the missing work-order closeout even when an older checklist claimed s
   expect(screen.queryByText("Round trip already verified")).toBeNull();
   expect(screen.getByTestId("approve-golive")).toBeDisabled();
 });
+
+it("keeps approval disabled until a failed readiness check succeeds on retry", async () => {
+  vi.mocked(onboarding.getOnboardingOverview).mockResolvedValue([{
+    asset_id: "pump", status: "in_progress", completion_pct: 100, human_required_count: 0,
+    approved_by_label: null, approved_at: null, updated_at: "",
+    asset: { id: "pump", name: "Cooling pump", tag: "P-1", asset_class: "pump", criticality: null },
+  }]);
+  vi.mocked(onboarding.getOnboardingChecklist).mockResolvedValue([]);
+  vi.mocked(onboarding.getGoliveReadiness).mockRejectedValueOnce(new Error("Readiness temporarily unavailable"))
+    .mockResolvedValue({ ready: true, required: 1, satisfied: 1, missing: [] });
+  render(<MemoryRouter><AssetOnboardingHub /></MemoryRouter>);
+  await screen.findByText("Readiness temporarily unavailable");
+  expect(screen.getByTestId("approve-golive")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+  await screen.findByText(/ready for SME approval/);
+  expect(screen.getByTestId("approve-golive")).toBeEnabled();
+});
