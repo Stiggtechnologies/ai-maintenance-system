@@ -1,3 +1,4 @@
+import { DocumentScopePicker } from "./DocumentScopePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileCheck2, ShieldCheck } from "lucide-react";
 import {
@@ -425,28 +426,7 @@ export function ControlledTechnicalDocuments({
                 </label>
               </>
             )}
-            <label className="text-sm text-industrial-text">
-              Installed component UUID (optional)
-              <input
-                name="componentId"
-                className="mt-1 block w-full rounded-lg border border-industrial-border bg-industrial-bg px-3 py-2"
-              />
-              <span className="text-xs">The register fills in the installed asset and site for this component.</span>
-            </label>
-            <label className="text-sm text-industrial-text">
-              Asset UUID (optional)
-              <input
-                name="assetId"
-                className="mt-1 block w-full rounded-lg border border-industrial-border bg-industrial-bg px-3 py-2"
-              />
-            </label>
-            <label className="text-sm text-industrial-text">
-              Site UUID (optional)
-              <input
-                name="siteId"
-                className="mt-1 block w-full rounded-lg border border-industrial-border bg-industrial-bg px-3 py-2"
-              />
-            </label>
+            <DocumentScopePicker />
           </fieldset>
           <button
             type="submit"

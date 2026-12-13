@@ -378,3 +378,32 @@ as $$
     'decisionBoundary','Document effectivity records controlled standing only. It does not approve work, alter standard work, certify inspection truth, accept risk, change operating limits or authorize return to service.'
   )
 $$;
+
+-- Use the caller's row permissions as well as the active organization.
+create function public.search_controlled_document_scope(p_kind text, p_query text)
+returns table(id uuid, label text, site_id uuid, asset_id uuid, component_id uuid)
+language sql stable security invoker set search_path=public,pg_temp as $$
+  with context as (
+    select public.app_current_org() org,lower(btrim(p_query)) term
+    where length(btrim(p_query)) between 2 and 160
+  ), candidates as (
+    select s.id,s.name label,s.id site_id,null::uuid asset_id,null::uuid component_id
+    from context x join public.sites s on s.organization_id=x.org
+    where p_kind='site' and strpos(lower(s.name),x.term)>0
+    union all
+    select a.id,concat_ws(' / ',s.name,a.name,nullif(a.tag,'')),s.id,a.id,null
+    from context x join public.assets a on a.organization_id=x.org
+    left join public.sites s on s.id=a.site_id and s.organization_id=x.org
+    where p_kind='asset' and (a.site_id is null or s.id is not null)
+      and strpos(lower(concat_ws(' ',a.name,a.tag)),x.term)>0
+    union all
+    select c.id,concat_ws(' / ',s.name,a.name,nullif(a.tag,''),c.name),s.id,a.id,c.id
+    from context x join public.components c on c.organization_id=x.org
+    join public.assets a on a.id=c.asset_id and a.organization_id=x.org
+    join public.sites s on s.id=a.site_id and s.organization_id=x.org
+    where p_kind='component' and strpos(lower(concat_ws(' ',c.name,a.name,a.tag)),x.term)>0
+  )
+  select * from candidates order by label,id limit 40
+$$;
+revoke all on function public.search_controlled_document_scope(text,text) from public,anon;
+grant execute on function public.search_controlled_document_scope(text,text) to authenticated;

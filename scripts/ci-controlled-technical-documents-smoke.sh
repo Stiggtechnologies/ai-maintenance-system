@@ -112,6 +112,11 @@ expect_error "$MISSING_INSPECTION" 'canonical same-tenant evidence'
 
 R_DRAWING=$(register_doc "$DRAWING_A" '{"kind":"drawing","documentNumber":"DWG-100","revisionLabel":"A","applicability":"North plant process-water system and installed pump train.","basis":"Approved issue and field redline establish this exact revision."}')
 R_PID=$(register_doc "$PID" '{"kind":"pid","documentNumber":"PID-100","revisionLabel":"A","applicability":"North plant process-water flow path and isolation boundary.","basis":"Approved issue and field walkdown establish this exact revision."}')
+SEARCH_RECORD='{"p_kind":"component","p_query":"Installed pump seal"}'
+MATCHES=$(rpc "$CONTROLLER_AAL1" search_controlled_document_scope "$SEARCH_RECORD")
+jq -e --arg c "$COMPONENT" --arg a "$ASSET" --arg s "$SITE" 'any(.[]; .component_id==$c and .asset_id==$a and .site_id==$s and (.label|contains("Installed pump seal")))' <<< "$MATCHES" >/dev/null
+FOREIGN_MATCHES=$(rpc "$FOREIGN_AAL2" search_controlled_document_scope "$SEARCH_RECORD")
+jq -e --arg c "$COMPONENT" 'type=="array" and all(.[]; .id!=$c)' <<< "$FOREIGN_MATCHES" >/dev/null
 MANUAL_RECORD='{"kind":"manual","documentNumber":"MAN-100","revisionLabel":"A","applicability":"Pump P-100 make model and installed configuration only.","basis":"OEM issue and equipment nameplate establish applicability."}'
 component_record(){ jq -c --arg component "$COMPONENT" '. + {componentId:$component}' <<< "$MANUAL_RECORD"; }
 WRONG_SITE_RECORD=$(component_record | jq -c --arg site "$OTHER_SITE" '. + {siteId:$site}')

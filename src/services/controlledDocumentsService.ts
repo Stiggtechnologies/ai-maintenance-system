@@ -160,3 +160,20 @@ export async function reviewControlledDocument(input: {
     p_basis: input.basis.trim(),
   });
 }
+
+export type DocumentScopeKind = "site" | "asset" | "component";
+
+export interface DocumentScopeMatch {
+  id: string;
+  label: string;
+  site_id: string | null;
+  asset_id: string | null;
+  component_id: string | null;
+}
+
+export function searchDocumentScope(kind: DocumentScopeKind, query: string) {
+  return callRpc<DocumentScopeMatch[]>("search_controlled_document_scope", {
+    p_kind: kind,
+    p_query: query.trim(),
+  });
+}
