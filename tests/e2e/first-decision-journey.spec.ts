@@ -209,6 +209,8 @@ test("first decision journey: anonymous question to approved, verified, resumabl
     await expect(provenance).toContainText("· indexed · cleared");
     await expect(provenance.getByTestId("spine-provenance-access").first()).toContainText("no one outside it can");
     await expect(provenance).not.toContainText("quarantined");
+    await provenance.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+    await expect(provenance.getByRole("status")).toHaveText("This source has no controlled revision in your workspace.");
     await page.getByTestId("spine-provenance-toggle").click();
   });
 
