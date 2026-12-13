@@ -10,7 +10,6 @@ ORG='11111111-1111-1111-1111-111111111111'
 TITLE="C2.18 governed SAP actuals $RANDOM"
 BC_REF="C218-BC-$RANDOM"
 CONNECTOR_KEY="c218-sap-gl-$RANDOM"
-TODAY=$(python3 -c 'from datetime import datetime,timezone; print(datetime.now(timezone.utc).date().isoformat())')
 FETCH_ONE=$(python3 -c 'from datetime import datetime,timezone,timedelta; print((datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat().replace("+00:00","Z"))')
 FETCH_TWO=$(python3 -c 'from datetime import datetime,timezone,timedelta; print((datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat().replace("+00:00","Z"))')
 DIGEST_ONE=$(python3 -c "import hashlib; print(hashlib.sha256(('a'*64).encode()).hexdigest())")
@@ -55,25 +54,31 @@ CONTRACT_HASH=$(field "$SOURCE" contract_hash); test ${#CONTRACT_HASH} = 64
 test "$(psqlc "select has_function_privilege('authenticated','public.begin_sap_s4_financial_read_run(uuid,uuid,text,text,jsonb,jsonb,bigint)','execute');")" = 'f'
 test "$(psqlc "select has_function_privilege('service_role','public.begin_sap_s4_financial_read_run(uuid,uuid,text,text,jsonb,jsonb,bigint)','execute');")" = 't'
 
-MANIFEST_ONE="[{\"transport\":\"sap_s4_odata_v2\",\"resource\":\"GLAccountLineItem\",\"page\":1,\"ledger\":\"0L\",\"company_code\":\"CA01\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$TODAY\",\"row_count\":3,\"bytes\":180,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]"
-CURSOR_ONE="{\"fetched_at\":\"$FETCH_ONE\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$TODAY\",\"raw_rows\":3,\"mapped_rows\":2,\"pages\":1,\"source_digest\":\"$DIGEST_ONE\",\"contract_hash\":\"$CONTRACT_HASH\",\"missing_mappings\":[]}"
+posting_manifest() {
+  local posting_date="$1" page_hash="$2"
+  printf '%s\n' "[{\"transport\":\"sap_s4_odata_v2\",\"resource\":\"GLAccountLineItem\",\"page\":1,\"ledger\":\"0L\",\"company_code\":\"CA01\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$posting_date\",\"row_count\":3,\"bytes\":180,\"sha256\":\"$page_hash\"}]"
+}
+DATE_ONE=${FETCH_ONE%%T*}
+DATE_TWO=${FETCH_TWO%%T*}
+MANIFEST_ONE=$(posting_manifest "$DATE_ONE" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+CURSOR_ONE="{\"fetched_at\":\"$FETCH_ONE\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$DATE_ONE\",\"raw_rows\":3,\"mapped_rows\":2,\"pages\":1,\"source_digest\":\"$DIGEST_ONE\",\"contract_hash\":\"$CONTRACT_HASH\",\"missing_mappings\":[]}"
 expect_error "$(service_rpc begin_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$PLANNER_ID\",\"p_connector_key\":\"$CONNECTOR_KEY\",\"p_contract_hash\":\"$(printf '0%.0s' {1..64})\",\"p_manifest\":$MANIFEST_ONE,\"p_cursor_to\":$CURSOR_ONE,\"p_source_bytes\":180}")" 'contract changed'
 psqlc "update user_profiles set role='ai_admin' where id='$ADMIN_ID'" >/dev/null
 expect_error "$(rpc "$ADMIN" configure_sap_s4_financial_source "$BASE")" 'named human administrator'
 expect_error "$(service_rpc begin_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$ADMIN_ID\",\"p_connector_key\":\"$CONNECTOR_KEY\",\"p_contract_hash\":\"$CONTRACT_HASH\",\"p_manifest\":$MANIFEST_ONE,\"p_cursor_to\":$CURSOR_ONE,\"p_source_bytes\":180}")" 'not authorized'
 psqlc "update user_profiles set role='admin' where id='$ADMIN_ID'" >/dev/null
 BEGIN_ONE=$(service_rpc begin_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$PLANNER_ID\",\"p_connector_key\":\"$CONNECTOR_KEY\",\"p_contract_hash\":\"$CONTRACT_HASH\",\"p_manifest\":$MANIFEST_ONE,\"p_cursor_to\":$CURSOR_ONE,\"p_source_bytes\":180}"); noerr "$BEGIN_ONE"; RUN_ONE=$(field "$BEGIN_ONE" run_id)
-ROWS_ONE="[{\"external_id\":\"sapgl:0L:CA01:CIVIL:${DIGEST_ONE:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"CIVIL\",\"actual_to_date\":650,\"currency\":\"CAD\",\"as_of\":\"$FETCH_ONE\",\"basis\":\"SAP cumulative mapped actual through $TODAY\"},{\"external_id\":\"sapgl:0L:CA01:ELEC:${DIGEST_ONE:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"ELEC\",\"actual_to_date\":-1,\"currency\":\"CAD\",\"as_of\":\"$FETCH_ONE\",\"basis\":\"SAP cumulative mapped actual through $TODAY\"}]"
+ROWS_ONE="[{\"external_id\":\"sapgl:0L:CA01:CIVIL:${DIGEST_ONE:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"CIVIL\",\"actual_to_date\":650,\"currency\":\"CAD\",\"as_of\":\"$FETCH_ONE\",\"basis\":\"SAP cumulative mapped actual through $DATE_ONE\"},{\"external_id\":\"sapgl:0L:CA01:ELEC:${DIGEST_ONE:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"ELEC\",\"actual_to_date\":-1,\"currency\":\"CAD\",\"as_of\":\"$FETCH_ONE\",\"basis\":\"SAP cumulative mapped actual through $DATE_ONE\"}]"
 INGEST_ONE=$(service_rpc ingest_sap_s4_financial_read_batch "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$PLANNER_ID\",\"p_run_id\":\"$RUN_ONE\",\"p_actor_aal\":\"aal1\",\"p_rows\":$ROWS_ONE}"); noerr "$INGEST_ONE"
 test "$(field "$INGEST_ONE" accepted)" = '1'; test "$(field "$INGEST_ONE" rejected)" = '1'
 expect_error "$(service_rpc finish_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_run_id\":\"$RUN_ONE\",\"p_status\":\"success\",\"p_error\":null}")" 'rejected rows'
 FINISH_ONE=$(service_rpc finish_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_run_id\":\"$RUN_ONE\",\"p_status\":\"partial\",\"p_error\":\"negative aggregate refused\"}"); noerr "$FINISH_ONE"
 test "$(field "$FINISH_ONE" watermark_advanced)" = 'false'
 
-MANIFEST_TWO="${MANIFEST_ONE//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
-CURSOR_TWO="{\"fetched_at\":\"$FETCH_TWO\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$TODAY\",\"raw_rows\":3,\"mapped_rows\":2,\"pages\":1,\"source_digest\":\"$DIGEST_TWO\",\"contract_hash\":\"$CONTRACT_HASH\",\"missing_mappings\":[]}"
+MANIFEST_TWO=$(posting_manifest "$DATE_TWO" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)
+CURSOR_TWO="{\"fetched_at\":\"$FETCH_TWO\",\"posting_date_from\":\"2026-01-01\",\"posting_date_to\":\"$DATE_TWO\",\"raw_rows\":3,\"mapped_rows\":2,\"pages\":1,\"source_digest\":\"$DIGEST_TWO\",\"contract_hash\":\"$CONTRACT_HASH\",\"missing_mappings\":[]}"
 BEGIN_TWO=$(service_rpc begin_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$PLANNER_ID\",\"p_connector_key\":\"$CONNECTOR_KEY\",\"p_contract_hash\":\"$CONTRACT_HASH\",\"p_manifest\":$MANIFEST_TWO,\"p_cursor_to\":$CURSOR_TWO,\"p_source_bytes\":180}"); noerr "$BEGIN_TWO"; RUN_TWO=$(field "$BEGIN_TWO" run_id)
-ROWS_TWO="[{\"external_id\":\"sapgl:0L:CA01:CIVIL:${DIGEST_TWO:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"CIVIL\",\"actual_to_date\":700,\"currency\":\"CAD\",\"as_of\":\"$FETCH_TWO\",\"basis\":\"SAP cumulative mapped actual through $TODAY\"},{\"external_id\":\"sapgl:0L:CA01:ELEC:${DIGEST_TWO:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"ELEC\",\"actual_to_date\":200,\"currency\":\"CAD\",\"as_of\":\"$FETCH_TWO\",\"basis\":\"SAP cumulative mapped actual through $TODAY\"}]"
+ROWS_TWO="[{\"external_id\":\"sapgl:0L:CA01:CIVIL:${DIGEST_TWO:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"CIVIL\",\"actual_to_date\":700,\"currency\":\"CAD\",\"as_of\":\"$FETCH_TWO\",\"basis\":\"SAP cumulative mapped actual through $DATE_TWO\"},{\"external_id\":\"sapgl:0L:CA01:ELEC:${DIGEST_TWO:0:24}\",\"development_case_id\":\"$CASE\",\"cost_item_ref\":\"ELEC\",\"actual_to_date\":200,\"currency\":\"CAD\",\"as_of\":\"$FETCH_TWO\",\"basis\":\"SAP cumulative mapped actual through $DATE_TWO\"}]"
 INGEST_TWO=$(service_rpc ingest_sap_s4_financial_read_batch "{\"p_organization_id\":\"$ORG\",\"p_triggered_by\":\"$PLANNER_ID\",\"p_run_id\":\"$RUN_TWO\",\"p_actor_aal\":\"aal1\",\"p_rows\":$ROWS_TWO}"); noerr "$INGEST_TWO"
 test "$(field "$INGEST_TWO" accepted)" = '2'; test "$(field "$INGEST_TWO" rejected)" = '0'
 FINISH_TWO=$(service_rpc finish_sap_s4_financial_read_run "{\"p_organization_id\":\"$ORG\",\"p_run_id\":\"$RUN_TWO\",\"p_status\":\"success\",\"p_error\":null}"); noerr "$FINISH_TWO"
