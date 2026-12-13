@@ -7,6 +7,7 @@ on:
       - ".github/workflows/ria-lifecycle.yml"
       - "supabase/migrations/**ria**"
       - "scripts/ci-ria-lifecycle-smoke.sh"
+      - "scripts/ci-ria-file-transfer.py"
       - "src/services/riaAuthoring*"
       - "src/components/assessment/**"
       - "src/pages/AssessmentHomePage.tsx"
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/ria-lifecycle.yml"
       - "supabase/migrations/**ria**"
       - "scripts/ci-ria-lifecycle-smoke.sh"
+      - "scripts/ci-ria-file-transfer.py"
 
 concurrency:
   group: ria-lifecycle-${{ github.ref }}
@@ -41,6 +43,9 @@ jobs:
 
       - name: Governed RIA lifecycle
         run: bash scripts/ci-ria-lifecycle-smoke.sh
+
+      - name: Assessment file transfer between customer accounts
+        run: python3 scripts/ci-ria-file-transfer.py
 
       - name: Diagnose lifecycle session identity
         if: failure()
