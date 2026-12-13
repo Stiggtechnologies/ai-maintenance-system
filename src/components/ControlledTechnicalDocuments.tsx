@@ -42,10 +42,14 @@ export function ControlledTechnicalDocuments({
   canControl,
   canReview,
   sourceId,
+  revisionId,
+  currentUserId,
 }: {
   canControl: boolean;
   canReview: boolean;
   sourceId?: string | null;
+  revisionId?: string | null;
+  currentUserId: string | undefined;
 }) {
   const [register, setRegister] = useState<ControlledDocumentRegister | null>(
     null,
@@ -95,7 +99,9 @@ export function ControlledTechnicalDocuments({
   );
 
   const uploads = sourceId ? candidates.filter(item => item.source_id === sourceId) : candidates;
-  const revisions = (register?.documents ?? []).filter(item => !sourceId || item.sourceId === sourceId);
+  const revisions = (register?.documents ?? []).filter(item =>
+    (!sourceId || item.sourceId === sourceId) && (!revisionId || item.id === revisionId)
+  );
   const initialUpload = sourceId && uploads.length === 1 ? uploads[0].id : "";
 
   async function submitRegistration(event: React.FormEvent<HTMLFormElement>) {
@@ -270,7 +276,7 @@ export function ControlledTechnicalDocuments({
         })}
       </div>
 
-      {canControl && (
+      {canControl && !revisionId && (
         <form
           key={formVersion}
           onSubmit={submitRegistration}
@@ -459,7 +465,7 @@ export function ControlledTechnicalDocuments({
           </p>
         ) : !revisions.length ? (
           <p className="rounded-lg border border-dashed border-industrial-border px-4 py-5 text-sm text-industrial-muted">
-            {sourceId ? "No controlled revision is registered for this source." : "No controlled technical-document revision has been registered yet."}
+            {revisionId ? "The requested revision is unavailable in this workspace." : sourceId ? "No controlled revision is registered for this source." : "No controlled technical-document revision has been registered yet."}
           </p>
         ) : (
           <ul className="space-y-3">
@@ -512,7 +518,15 @@ export function ControlledTechnicalDocuments({
                   )}
                 </div>
 
-                {document.controlStatus === "under_review" && canReview && (
+                {document.controlStatus === "under_review" && document.controlledBy === currentUserId && (
+                  <div className="mt-3 space-y-1 text-sm text-industrial-muted">
+                    <p>You registered this revision. Share the review link with another authorized reviewer in your organization.</p>
+                    <a className="underline" href={`/knowledge?source=${encodeURIComponent(document.sourceId)}&revision=${encodeURIComponent(document.id)}#controlled-documents-title`}>
+                      Review link for {document.documentNumber} revision {document.revisionLabel}
+                    </a>
+                  </div>
+                )}
+                {document.controlStatus === "under_review" && canReview && currentUserId && document.controlledBy !== currentUserId && (
                   <div className="mt-3 space-y-2 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
                     <p className="flex items-center gap-2 text-xs text-amber-100">
                       <ShieldCheck className="h-4 w-4" />A different named human

@@ -35,6 +35,7 @@ const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 
 export function KnowledgeBasePage() {
   const { profile, user } = useAuth();
+  const documentQuery = new URLSearchParams(window.location.search);
   const canIngest =
     profile?.role != null && INTAKE_ROLES.includes(profile.role);
   const canReview = ["admin", "reliability_engineer"].includes(
@@ -574,9 +575,11 @@ export function KnowledgeBasePage() {
       )}
 
       <ControlledTechnicalDocuments
-        sourceId={new URLSearchParams(window.location.search).get("source")}
+        sourceId={documentQuery.get("source")}
+        revisionId={documentQuery.get("revision")}
         canControl={canControlTechnicalDocuments}
         canReview={canControlTechnicalDocuments}
+        currentUserId={user?.id}
       />
     </div>
   );

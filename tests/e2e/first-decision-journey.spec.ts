@@ -216,7 +216,7 @@ test("first decision journey: anonymous question to approved, verified, resumabl
   await test.step("15 — register the cited upload for an installed component and verify its pending review", async () => {
     const provenance = page.getByTestId("spine-provenance");
     const [control] = await Promise.all([
-      page.waitForEvent("popup"),
+      page.context().waitForEvent("page"),
       provenance.getByRole("link", { name: "Open this source in document control" }).click(),
     ]);
     try {
@@ -233,6 +233,8 @@ test("first decision journey: anonymous question to approved, verified, resumabl
       await options.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
       await form.getByRole("button", { name: "Register for independent review" }).click();
       await expect(form.getByRole("status")).toContainText("under independent review");
+      await expect(form.getByRole("link", { name: `Review link for FDJ-${caseId} revision A` })).toBeVisible();
+      await expect(form.getByRole("button", { name: "Mark revision effective" })).toHaveCount(0);
     } finally {
       await control.close();
     }
