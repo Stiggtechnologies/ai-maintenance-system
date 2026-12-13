@@ -88,6 +88,10 @@ export function DecisionSourceApplicability({
           This source has no controlled revision in your workspace.
         </p>
       )}
+      {matches && <a className="mt-2 block text-cyan-300 underline" target="_blank" rel="noopener noreferrer"
+        href={`/knowledge?source=${encodeURIComponent(sourceId)}#controlled-documents-title`}>
+        Open this source in document control
+      </a>}
       {matches && matches.length > 0 && (
         <fieldset className="mt-2">
           <legend>Compare this source with your equipment</legend>

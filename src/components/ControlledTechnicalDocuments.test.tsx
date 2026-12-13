@@ -84,6 +84,13 @@ describe("ControlledTechnicalDocuments", () => {
     ]);
   });
 
+  it("selects the exact cited upload and hides unrelated revisions", async () => {
+    render(<ControlledTechnicalDocuments canControl canReview sourceId="drawing-22-a" />);
+    await screen.findByRole("option", { name: /Pump arrangement drawing/ });
+    expect(screen.getByLabelText("Cleared upload")).toHaveValue("doc-new");
+    expect(screen.queryByText("PID-100 · rev B")).toBeNull();
+  });
+
   it("registers a cleared upload for independent review without authority", async () => {
     vi.mocked(registerControlledDocument).mockResolvedValue({
       documentId: "doc-new",

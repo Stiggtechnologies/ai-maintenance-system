@@ -850,7 +850,7 @@ jobs:
             psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f scripts/tests/asset-service-level-browser-fixture.sql
 
-      - name: First Decision Journey browser fixture (one foreign-tenant identity only)
+      - name: First Decision Journey browser fixture (foreign-tenant identity and named equipment)
         run: |
           set -euo pipefail
           test "${GITHUB_ACTIONS:-}" = true

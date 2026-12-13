@@ -600,7 +600,7 @@ export function GovernedRcmWorkbench() {
                 <button
                   type="button"
                   className="mt-2 block text-cyan-300 underline"
-                  onClick={() => navigate("/knowledge-base")}
+                  onClick={() => navigate("/knowledge")}
                 >
                   Open governed knowledge
                 </button>

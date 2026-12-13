@@ -41,9 +41,11 @@ function statusClass(status: ControlledDocument["controlStatus"]) {
 export function ControlledTechnicalDocuments({
   canControl,
   canReview,
+  sourceId,
 }: {
   canControl: boolean;
   canReview: boolean;
+  sourceId?: string | null;
 }) {
   const [register, setRegister] = useState<ControlledDocumentRegister | null>(
     null,
@@ -91,6 +93,10 @@ export function ControlledTechnicalDocuments({
       ),
     [register],
   );
+
+  const uploads = sourceId ? candidates.filter(item => item.source_id === sourceId) : candidates;
+  const revisions = (register?.documents ?? []).filter(item => !sourceId || item.sourceId === sourceId);
+  const initialUpload = sourceId && uploads.length === 1 ? uploads[0].id : "";
 
   async function submitRegistration(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,6 +229,9 @@ export function ControlledTechnicalDocuments({
           "Document effectivity records controlled standing only. It does not approve work, alter standard work, certify inspection truth, accept risk, change operating limits or authorize return to service."}
       </div>
 
+      {sourceId && <p className="text-sm">Showing document control for source {sourceId}.{" "}
+        <a href="/knowledge#controlled-documents-title" className="underline">View all sources</a>
+      </p>}
       {error && (
         <div
           role="alert"
@@ -284,15 +293,16 @@ export function ControlledTechnicalDocuments({
             <label className="text-sm text-industrial-text lg:col-span-2">
               Cleared upload
               <select
+                key={initialUpload}
                 name="documentId"
                 required
-                defaultValue=""
+                defaultValue={initialUpload}
                 className="mt-1 block w-full rounded-lg border border-industrial-border bg-industrial-bg px-3 py-2"
               >
                 <option value="" disabled>
                   Select an exact upload
                 </option>
-                {candidates.map((candidate) => (
+                {uploads.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {candidate.title} · {candidate.source_id} ·{" "}
                     {candidate.security_status}
@@ -431,7 +441,7 @@ export function ControlledTechnicalDocuments({
           </fieldset>
           <button
             type="submit"
-            disabled={busy || candidates.length === 0}
+            disabled={busy || uploads.length === 0}
             className="rounded-lg bg-[#3A8DFF] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {busy ? "Recording…" : "Register for independent review"}
@@ -447,13 +457,13 @@ export function ControlledTechnicalDocuments({
           <p role="status" className="py-5 text-sm text-industrial-muted">
             Loading controlled revisions…
           </p>
-        ) : !(register?.documents.length ?? 0) ? (
+        ) : !revisions.length ? (
           <p className="rounded-lg border border-dashed border-industrial-border px-4 py-5 text-sm text-industrial-muted">
-            No controlled technical-document revision has been registered yet.
+            {sourceId ? "No controlled revision is registered for this source." : "No controlled technical-document revision has been registered yet."}
           </p>
         ) : (
           <ul className="space-y-3">
-            {register?.documents.map((document) => (
+            {revisions.map((document) => (
               <li
                 key={document.id}
                 className="rounded-lg border border-industrial-border bg-industrial-bg/40 p-4"

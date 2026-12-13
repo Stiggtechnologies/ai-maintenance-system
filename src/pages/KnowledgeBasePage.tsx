@@ -574,6 +574,7 @@ export function KnowledgeBasePage() {
       )}
 
       <ControlledTechnicalDocuments
+        sourceId={new URLSearchParams(window.location.search).get("source")}
         canControl={canControlTechnicalDocuments}
         canReview={canControlTechnicalDocuments}
       />

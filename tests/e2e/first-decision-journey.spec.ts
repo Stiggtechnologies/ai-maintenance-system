@@ -211,6 +211,34 @@ test("first decision journey: anonymous question to approved, verified, resumabl
     await expect(provenance).not.toContainText("quarantined");
     await provenance.getByRole("button", { name: "Check revision and equipment applicability" }).click();
     await expect(provenance.getByRole("status")).toHaveText("This source has no controlled revision in your workspace.");
+  });
+
+  await test.step("15 — register the cited upload for an installed component and verify its pending review", async () => {
+    const provenance = page.getByTestId("spine-provenance");
+    const [control] = await Promise.all([
+      page.waitForEvent("popup"),
+      provenance.getByRole("link", { name: "Open this source in document control" }).click(),
+    ]);
+    try {
+      const form = control.getByRole("region", { name: "Controlled technical documents" });
+      await expect(form.getByLabel("Cleared upload")).not.toHaveValue("");
+      await form.getByLabel("Document number").fill(`FDJ-${caseId}`);
+      await form.getByLabel("Revision", { exact: true }).fill("A");
+      await form.locator('[name="applicability"]').fill("Applies to the named journey test pump coupling only.");
+      await form.getByLabel("Control basis").fill("Synthetic installation record for independent review of this exact upload.");
+      await form.getByLabel("Registered equipment scope").selectOption("component");
+      await form.getByLabel("Search by name or asset tag").fill("FDJ-P-17");
+      const options = form.getByLabel("Matching equipment");
+      await expect(options.getByRole("option", { name: /Journey test coupling/ })).toBeAttached();
+      await options.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
+      await form.getByRole("button", { name: "Register for independent review" }).click();
+      await expect(form.getByRole("status")).toContainText("under independent review");
+    } finally {
+      await control.close();
+    }
+    await provenance.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+    await expect(provenance).toContainText(`FDJ-${caseId} · Revision A · under review`);
+    await expect(provenance).toContainText("Component · Journey test coupling");
     await page.getByTestId("spine-provenance-toggle").click();
   });
 
