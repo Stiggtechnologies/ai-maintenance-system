@@ -308,6 +308,8 @@ export function CoworkStudio() {
     try {
       await sendCoworkMessage(activeWs.id, activeWs.objective, text);
       setThreadMsgs(await getCoworkMessages(activeWs.id));
+    } catch {
+      setNotice("Could not confirm the workspace reply. Reopen the thread to check the saved conversation.");
     } finally {
       setSending(false);
     }

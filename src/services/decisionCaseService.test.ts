@@ -428,6 +428,23 @@ describe("decisionCaseService", () => {
     },
   );
 
+  it.each([true, false])("uses the saved reply to this request in a shared workspace (generated %s)", async (generated) => {
+    const [seed] = createSeedDecisionCases();
+    const persisted = { ...seed, id: "0fef8f5b-8d79-4d43-8b83-4bde12345678" };
+    const row = {
+      id: "this-reply", workspace_id: persisted.id, organization_id: "tenant",
+      message: generated ? "Inspection history for this question." : "Analysis unavailable.",
+      role: "agent", agent: "Reliability Engineering", confidence: null, created_at: "2026-12-12",
+    };
+    vi.mocked(sendCoworkMessage).mockResolvedValue({ row, generated });
+    vi.mocked(getCoworkMessages).mockResolvedValue([{ ...row, id: "other-reply", message: "Another user's answer" }]);
+    const reply = await askDecisionCase(persisted, "Which failure mechanisms should we test first, and why?");
+    expect(reply.message.id).toBe(row.id);
+    expect(reply.message.text).toBe(row.message);
+    expect(reply.source).toBe(generated ? "live" : "deterministic");
+    expect(getCoworkMessages).not.toHaveBeenCalled();
+  });
+
   it("answers from the active case's canonical calculations", async () => {
     const [pump, compressor] = createSeedDecisionCases();
 
