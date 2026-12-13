@@ -234,7 +234,7 @@ test("first decision journey: anonymous question to approved, verified, resumabl
       await expect(options.getByRole("option", { name: /Journey test coupling/ })).toBeAttached();
       await options.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
       await form.getByRole("button", { name: "Register for independent review" }).click();
-      await expect(form.getByRole("status")).toContainText("under independent review");
+      await expect(form.getByRole("status").filter({ hasText: "under independent review" })).toContainText(`FDJ-${caseId} revision A`);
       const handoff = form.getByRole("link", { name: `Review link for FDJ-${caseId} revision A` });
       await expect(handoff).toBeVisible();
       reviewPath = (await handoff.getAttribute("href")) ?? "";
@@ -430,7 +430,7 @@ test.describe("independent review and workspace invitation", () => {
         "Independent synthetic review of the cited revision and its registered coupling installation."
       );
       await register.getByRole("button", { name: "Mark revision effective" }).click();
-      await expect(register.getByRole("status")).toContainText("now has controlled standing");
+      await expect(register.getByRole("status").filter({ hasText: "now has controlled standing" })).toContainText(`FDJ-${caseId} revision A`);
       await openCase(reviewer, caseId);
       await reviewer.getByTestId("spine-provenance-toggle").click();
       const source = reviewer.getByTestId("spine-provenance");
