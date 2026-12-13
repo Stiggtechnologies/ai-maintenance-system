@@ -23,7 +23,7 @@ export async function createDisposableReviewAdministrator() {
   return { email, password };
 }
 
-export async function readReviewerLink(email: string) {
+async function readLocalMailLink(email: string) {
   const mailbox = "http://127.0.0.1:54324/api/v1";
   const index = await fetch(mailbox + "/messages");
   if (!index.ok) throw new Error("Local test mailbox unavailable");
@@ -36,6 +36,22 @@ export async function readReviewerLink(email: string) {
   const href = HTML.match(/href="([^"]+)"/i)?.[1];
   if (!href) throw new Error("Invitation email contained no review link");
   const url = new URL(href.replaceAll("&amp;", "&"));
+  return url;
+}
+
+export async function readSignupConfirmationLink(email: string) {
+  const url = await readLocalMailLink(email);
+  if (!url) return null;
+  if (!["http://127.0.0.1:54321", "http://localhost:54321"].includes(url.origin) ||
+      url.pathname !== "/auth/v1/verify" || url.searchParams.get("type") !== "signup") {
+    throw new Error("Unexpected disposable signup confirmation destination");
+  }
+  return url.href;
+}
+
+export async function readReviewerLink(email: string) {
+  const url = await readLocalMailLink(email);
+  if (!url) return null;
   if (url.origin !== "http://localhost:5173" || url.pathname !== "/signin" ||
       !new URLSearchParams(url.hash.slice(1)).get("review_invite")) throw new Error("Invitation email has an unexpected local destination");
   return url.href;

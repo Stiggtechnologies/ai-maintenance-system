@@ -8,6 +8,11 @@ on:
       - "supabase/migrations/**ria**"
       - "scripts/ci-ria-lifecycle-smoke.sh"
       - "scripts/ci-ria-file-transfer.py"
+      - "tests/e2e/evaluation-confirmation.spec.ts"
+      - "tests/e2e/fixtures/reviewer-inbox.ts"
+      - "src/lib/auth.ts"
+      - "src/lib/auth-page.ts"
+      - "src/pages/Signup.tsx"
       - "src/services/riaAuthoring*"
       - "src/components/assessment/**"
       - "src/pages/AssessmentHomePage.tsx"
@@ -19,6 +24,11 @@ on:
       - "supabase/migrations/**ria**"
       - "scripts/ci-ria-lifecycle-smoke.sh"
       - "scripts/ci-ria-file-transfer.py"
+      - "tests/e2e/evaluation-confirmation.spec.ts"
+      - "tests/e2e/fixtures/reviewer-inbox.ts"
+      - "src/lib/auth.ts"
+      - "src/lib/auth-page.ts"
+      - "src/pages/Signup.tsx"
 
 concurrency:
   group: ria-lifecycle-${{ github.ref }}
@@ -39,7 +49,7 @@ jobs:
         run: supabase stop --all --no-backup || true
 
       - name: Require email confirmation in the disposable stack
-        run: sed -i '/^\[auth.email\]$/,/^\[/ s/^enable_confirmations = false$/enable_confirmations = true/' supabase/config.toml
+        run: sed -i -e 's/^email_sent = 2$/email_sent = 8/' -e '/^\[auth.email\]$/,/^\[/ s/^enable_confirmations = false$/enable_confirmations = true/' supabase/config.toml
 
       - name: Start full migration chain
         run: bash scripts/ci-start-supabase.sh /tmp/ria-supabase-start.log /tmp/ria-supabase-diagnostics.txt
@@ -49,6 +59,17 @@ jobs:
 
       - name: Assessment file transfer between customer accounts
         run: python3 scripts/ci-ria-file-transfer.py
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Open the signup email and recover the original browser draft
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/evaluation-confirmation.spec.ts
 
       - name: Diagnose lifecycle session identity
         if: failure()
