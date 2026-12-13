@@ -57,6 +57,7 @@ vi.mock("../lib/supabase", () => {
 });
 
 import {
+  submitPilotIntake,
   activateRiaFromIntake,
   listPilotIntakeRequests,
   listRiaActivationOrganizations,
@@ -355,5 +356,24 @@ describe("RIA commercial activation callers", () => {
       available: false,
       organizations: [],
     });
+  });
+});
+
+describe("assessment submission receipt", () => {
+  beforeEach(resetState);
+  const request = {
+    name: "Test Buyer", email: "buyer@example.test", company: "Example",
+    role: "", industry: "", assetScope: "Pumps", systemOfRecord: "",
+    historyAvailable: "", primaryPain: "Bearing noise", dataReadiness: "",
+    securityNeed: "", commercialModel: "", notes: "",
+  };
+  it.each([null, "", {}, "unexpected"])("rejects a missing or malformed receipt (%j)", async (data) => {
+    state.rpcResult = { data, error: null };
+    await expect(submitPilotIntake(request)).rejects.toThrow(/receipt/);
+  });
+  it("accepts the request ID returned by the queue", async () => {
+    const id = "0aee1d01-50f1-4521-86d0-cafa934e1911";
+    state.rpcResult = { data: id, error: null };
+    await expect(submitPilotIntake(request)).resolves.toEqual({ id });
   });
 });

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { submitPilotIntake } from "../../services/pilotIntake";
 import { PublicAskEmpty } from "./PublicAskEmpty";
 
@@ -8,6 +8,8 @@ vi.mock("../../services/pilotIntake", () => ({
 }));
 
 describe("PublicAskEmpty", () => {
+  beforeEach(() => vi.mocked(submitPilotIntake).mockClear());
+
   it("carries acquisition context to the first decision and examples without forwarding secrets", () => {
     render(
       <PublicAskEmpty
@@ -121,6 +123,22 @@ describe("PublicAskEmpty", () => {
     expect(screen.getByTestId("first-paint-empty").dataset.theme).toBe("dark");
     expect(screen.queryByRole("button", { name: /Use .* mode/ })).toBeNull();
     expect(window.localStorage.getItem("admin-theme")).toBe("light");
+  });
+
+  it("keeps the form and offers a direct contact when receipt is uncertain", async () => {
+    vi.mocked(submitPilotIntake).mockRejectedValueOnce(new Error("transport failure"));
+    render(<PublicAskEmpty askBar={<div />} onSelectIntent={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Request scope" }));
+    const name = screen.getByLabelText("Full name");
+    fireEvent.change(name, { target: { value: "Dana Singh" } });
+    fireEvent.submit(name.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t confirm receipt");
+    expect(name).toHaveValue("Dana Singh");
+    expect(screen.queryByText("Request received")).toBeNull();
+    expect(screen.getByRole("link", { name: "email Orville Davis" }).getAttribute("href")).toMatch(/^mailto:oadavis@syncai\.ca\?/);
+    fireEvent.submit(name.closest("form")!);
+    expect(await screen.findByText("Request received")).toBeVisible();
+    expect(submitPilotIntake).toHaveBeenCalledTimes(2);
   });
 
   it("submits the minimum buyer context through the existing intake contract", async () => {

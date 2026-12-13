@@ -349,7 +349,6 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
     "idle",
   );
-  const [error, setError] = useState("");
   const firstField = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLElement>(null);
 
@@ -363,7 +362,6 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
     const form = new FormData(event.currentTarget);
     if (String(form.get("website") ?? "")) return;
     setStatus("sending");
-    setError("");
     try {
       await submitPilotIntake({
         name: String(form.get("name") ?? ""),
@@ -383,13 +381,8 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
         notes: "Submitted from the public SyncAI product experience.",
       });
       setStatus("sent");
-    } catch (caught) {
+    } catch {
       setStatus("error");
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Your request could not be sent.",
-      );
     }
   }
 
@@ -514,7 +507,9 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
               </label>
               {status === "error" ? (
                 <p className="bolt-form-error" role="alert">
-                  {error}
+                  We couldn’t confirm receipt. Your answers are still here.
+                  To check your request,{" "}
+                  <a href="mailto:oadavis@syncai.ca?subject=SyncAI%20assessment%20request">email Orville Davis</a>.
                 </p>
               ) : null}
               <div className="bolt-form-submit">

@@ -282,7 +282,10 @@ export async function submitPilotIntake(input: PilotIntakeSubmission) {
     throw error;
   }
 
-  return { id: String(data) };
+  if (typeof data !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data)) {
+    throw new Error("The assessment queue did not return a request receipt.");
+  }
+  return { id: data };
 }
 
 export async function createPilotOnboardingPackage(
