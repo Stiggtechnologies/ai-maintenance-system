@@ -1,3 +1,4 @@
+import { RecordedEquipmentScope } from "./RecordedEquipmentScope";
 import { useState } from "react";
 import { getControlledDocumentRegister, type ControlledDocument } from "../services/controlledDocumentsService";
 
@@ -31,9 +32,7 @@ export function DecisionSourceApplicability({ sourceId }: { sourceId: string }) 
         <div key={document.id} className="mt-2 space-y-1">
           <p>{document.documentNumber} · Revision {document.revisionLabel} · {document.controlStatus.replaceAll("_", " ")} · {document.securityStatus}</p>
           <p>Recorded applicability · {document.applicability}</p>
-          <p>Site · {document.siteId ?? "Unspecified"}</p>
-          <p>Component · {document.componentId ?? "Unspecified"}</p>
-          <p>Asset · {document.assetId ?? "Unspecified"}</p>
+          <RecordedEquipmentScope document={document} />
         </div>
       ))}
     </div>

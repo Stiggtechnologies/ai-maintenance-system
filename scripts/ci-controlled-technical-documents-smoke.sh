@@ -152,12 +152,18 @@ import json,os
 x=json.loads(os.environ['BODY'])
 manual=next(d for d in x['documents'] if d['documentNumber']=='MAN-100')
 assert [manual[k] for k in ('siteId','assetId','componentId')]==[os.environ[k] for k in ('SITE','ASSET','COMPONENT')]
-assert manual['controlStatus']=='effective'
+assert [manual[k] for k in ('siteName','assetName','componentName')]==['North','Pump','Installed pump seal']
+assert manual['installationMatches'] is True and manual['controlStatus']=='effective'
 assert all(d['componentId'] is None for d in x['documents'] if d['documentNumber']!='MAN-100')
 assert x['missingEffectiveKinds']==[],x
 assert all(x['coverage'][kind]>=1 for kind in ('drawing','pid','manual','procedure','inspection_record','engineering_standard')),x
 assert 'does not approve work' in x['decisionBoundary'],x
 PY
+
+# A later relocation preserves the effective revision's historical scope and alerts its reader.
+psqlc "update components set asset_id='$SECOND_ASSET' where id='$COMPONENT'"
+MOVED_REGISTER=$(rpc "$REVIEWER_AAL2" get_controlled_technical_document_register '{}')
+jq -e --arg c "$COMPONENT" --arg a "$ASSET" --arg s "$SITE" 'any(.documents[]; .componentId==$c and .assetId==$a and .siteId==$s and .installationMatches==false and .controlStatus=="effective")' <<< "$MOVED_REGISTER" >/dev/null
 
 # Direct client rewrites, database tenant moves and re-upload overwrite paths stay closed.
 DIRECT=$(curl -sS -o /tmp/c209-direct.txt -w '%{http_code}' -X PATCH "$API_URL/rest/v1/kb_intake_documents?id=eq.$DRAWING_B" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $CONTROLLER_AAL1" -H 'Content-Type: application/json' -d '{"revision_label":"forged"}')

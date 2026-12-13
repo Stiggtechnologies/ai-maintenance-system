@@ -344,8 +344,18 @@ set search_path=public,pg_temp
 as $$
   with context as (select public.app_current_org() org),
   docs as (
-    select d.* from public.kb_intake_documents d,context c
-    where c.org is not null and d.organization_id=c.org
+    select d.*,s.name as scope_site_name,a.name as scope_asset_name,a.tag as scope_asset_tag,
+      part.name as scope_component_name,
+      case when d.component_id is not null then
+        part.id is not null and a.id is not null and s.id is not null
+        and part.asset_id=d.asset_id and a.site_id is not distinct from d.site_id
+      end as installation_matches
+    from public.kb_intake_documents d
+    join context c on d.organization_id=c.org
+    left join public.sites s on s.id=d.site_id and s.organization_id=c.org
+    left join public.assets a on a.id=d.asset_id and a.organization_id=c.org
+    left join public.components part on part.id=d.component_id and part.organization_id=c.org
+    where c.org is not null
       and d.controlled_kind is not null
   ), kinds(kind) as (values
     ('drawing'),('pid'),('manual'),('procedure'),
@@ -359,7 +369,9 @@ as $$
       'controlStatus',d.control_status,'securityStatus',d.security_status,
       'applicability',d.applicability,'effectiveAt',d.effective_at,
       'reviewDueAt',d.review_due_at,'assetId',d.asset_id,'siteId',d.site_id,
-      'componentId',d.component_id,
+      'componentId',d.component_id,'siteName',d.scope_site_name,'assetName',d.scope_asset_name,
+      'assetTag',d.scope_asset_tag,'componentName',d.scope_component_name,
+      'installationMatches',d.installation_matches,
       'standardWorkId',d.standard_work_id,
       'governanceStandardId',d.governance_standard_id,
       'evidenceItemId',d.evidence_item_id,'inspectionPlanId',d.inspection_plan_id,

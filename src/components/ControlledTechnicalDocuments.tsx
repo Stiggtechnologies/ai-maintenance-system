@@ -1,3 +1,4 @@
+import { RecordedEquipmentScope } from "./RecordedEquipmentScope";
 import { DocumentScopePicker } from "./DocumentScopePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileCheck2, ShieldCheck } from "lucide-react";
@@ -475,8 +476,10 @@ export function ControlledTechnicalDocuments({
                 </div>
                 <p className="mt-2 text-sm text-industrial-muted">
                   {document.applicability}
-                  {document.componentId && <span className="block">Installed component · {document.componentId}</span>}
                 </p>
+                {(document.assetId || document.siteId || document.componentId) && (
+                  <RecordedEquipmentScope document={document} />
+                )}
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-industrial-muted">
                   <span>
                     Registered{" "}

@@ -49,6 +49,11 @@ export interface ControlledDocument {
   effectiveAt: string | null;
   reviewDueAt: string | null;
   componentId?: string | null;
+  siteName?: string | null;
+  assetName?: string | null;
+  assetTag?: string | null;
+  componentName?: string | null;
+  installationMatches?: boolean | null;
   assetId: string | null;
   siteId: string | null;
   standardWorkId: number | null;
