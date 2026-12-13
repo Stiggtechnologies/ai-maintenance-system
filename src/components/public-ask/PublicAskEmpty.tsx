@@ -349,6 +349,7 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
     "idle",
   );
+  const submission = useRef<{ fields: string; key: string } | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLElement>(null);
 
@@ -363,6 +364,10 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
     if (String(form.get("website") ?? "")) return;
     setStatus("sending");
     try {
+      const fields = JSON.stringify(Array.from(form.entries()));
+      if (submission.current?.fields !== fields) {
+        submission.current = { fields, key: crypto.randomUUID() };
+      }
       await submitPilotIntake({
         name: String(form.get("name") ?? ""),
         email: String(form.get("email") ?? ""),
@@ -379,7 +384,7 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
         commercialModel:
           "Reliability Intelligence Assessment - Standard - US$35,000",
         notes: "Submitted from the public SyncAI product experience.",
-      });
+      }, submission.current.key);
       setStatus("sent");
     } catch {
       setStatus("error");

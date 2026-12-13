@@ -139,6 +139,9 @@ describe("PublicAskEmpty", () => {
     fireEvent.submit(name.closest("form")!);
     expect(await screen.findByText("Request received")).toBeVisible();
     expect(submitPilotIntake).toHaveBeenCalledTimes(2);
+    const [first, retry] = vi.mocked(submitPilotIntake).mock.calls;
+    expect(first[1]).toMatch(/^[a-f0-9-]{36}$/);
+    expect(retry[1]).toBe(first[1]);
   });
 
   it("submits the minimum buyer context through the existing intake contract", async () => {
@@ -176,6 +179,7 @@ describe("PublicAskEmpty", () => {
         commercialModel:
           "Reliability Intelligence Assessment - Standard - US$35,000",
       }),
+      expect.any(String),
     );
     expect(
       await screen.findByRole("heading", {

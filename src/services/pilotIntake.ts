@@ -254,9 +254,10 @@ export async function activateRiaFromIntake(
   return { assessmentId };
 }
 
-export async function submitPilotIntake(input: PilotIntakeSubmission) {
+export async function submitPilotIntake(input: PilotIntakeSubmission, submissionKey?: string) {
   const { data, error } = await supabase.rpc("submit_pilot_intake_request", {
     request: {
+      submission_key: submissionKey,
       name: input.name,
       email: input.email,
       company: input.company,
