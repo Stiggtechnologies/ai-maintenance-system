@@ -1,3 +1,4 @@
+import { compareRevisionScope } from "../lib/onboarding/compareRevisionScope";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { DecisionSourceApplicability } from "./DecisionSourceApplicability";
@@ -67,8 +68,6 @@ it("shows only revisions for the cited source and distinguishes lookup failure f
 });
 
 it("confirms only an effective revision for the selected installation", async () => {
-  const { compareRevisionScope } =
-    await import("./DecisionSourceApplicability");
   const doc = {
     controlStatus: "effective",
     securityStatus: "released",
