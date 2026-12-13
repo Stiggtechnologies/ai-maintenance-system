@@ -14,6 +14,7 @@ import { Signup } from "./pages/Signup";
 import { EnterpriseAccess } from "./pages/EnterpriseAccess";
 import { MarketplaceSignup } from "./pages/MarketplaceSignup";
 import { AzureADCallback } from "./pages/AzureADCallback";
+import { AuthConfirm } from "./pages/AuthConfirm";
 import { AwsMarketplaceSignup } from "./pages/AwsMarketplaceSignup";
 import { SalesforceSignup } from "./pages/SalesforceSignup";
 import { LoadingScreen } from "./components/LoadingScreen";
@@ -271,7 +272,8 @@ function ApplicationRoutes() {
               // case back, never by overwriting it from the browser.
               save: async (draft) => {
                 const canonical = await loadPersistedDecisionCase(draft.id);
-                if (!canonical) throw new Error("Saved Decision Case not found");
+                if (!canonical)
+                  throw new Error("Saved Decision Case not found");
               },
               storage: window.sessionStorage,
             },
@@ -318,6 +320,7 @@ function ApplicationRoutes() {
           element={<SalesforceSignup />}
         />
         <Route path="/auth/callback/azure" element={<AzureADCallback />} />
+        <Route path="/auth/confirm" element={<AuthConfirm />} />
         <Route
           path="/privacy"
           element={
