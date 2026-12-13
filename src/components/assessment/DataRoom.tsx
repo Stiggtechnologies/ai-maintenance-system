@@ -466,16 +466,18 @@ function ClarificationQueue({
 function AliasMap({
   aliases,
   canEdit,
+  busy,
   onAdd,
 }: {
   aliases: DataRoomState["aliases"];
   canEdit: boolean;
+  busy: boolean;
   onAdd: (
     system: string,
     alias: string,
     canonical: string,
     canonicalAssetId: string,
-  ) => void;
+  ) => Promise<boolean>;
 }) {
   const [system, setSystem] = useState("");
   const [alias, setAlias] = useState("");
@@ -546,19 +548,19 @@ function AliasMap({
             </p>
             <span
               className={`rounded-full border px-2 py-0.5 text-xs ${
-                entry.resolved
+                entry.canonical_asset_id && entry.resolved
                   ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
                   : "border-amber-300/25 bg-amber-300/10 text-amber-200"
               }`}
             >
-              {entry.resolved ? "resolved" : "unresolved"}
+              {entry.resolved && entry.canonical_asset_id ? "resolved" : entry.canonical_asset_ref ? "Reference only" : "unresolved"}
             </span>
           </div>
         ))}
       </div>
 
       {canEdit && (
-        <div className="mt-4 grid gap-2 sm:grid-cols-5">
+        <fieldset disabled={busy} aria-label="Map a source alias" className="mt-4 grid gap-2 sm:grid-cols-5">
           <input
             aria-label="Alias source system"
             placeholder="Source system"
@@ -635,8 +637,8 @@ function AliasMap({
             className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
           />
           <button
-            onClick={() => {
-              onAdd(system, alias, canonical, assetId);
+            onClick={async () => {
+              if (!(await onAdd(system, alias, canonical, assetId))) return;
               setSystem("");
               setAlias("");
               setCanonical("");
@@ -646,7 +648,7 @@ function AliasMap({
           >
             Map alias
           </button>
-        </div>
+        </fieldset>
       )}
     </section>
   );
@@ -701,10 +703,12 @@ export function DataRoom({
         const message = await action();
         if (message) setNotice(message);
         await refresh();
+        return true;
       } catch (caught) {
         setError(
           caught instanceof Error ? caught.message : "The action failed.",
         );
+        return false;
       } finally {
         setBusy(null);
       }
@@ -958,9 +962,10 @@ export function DataRoom({
       <AliasMap
         aliases={state.aliases}
         key={assessmentId}
+        busy={busy !== null}
         canEdit={canSupply}
         onAdd={(system, alias, canonical, canonicalAssetId) =>
-          void run("alias", () =>
+          run("alias", () =>
             upsertAlias(
               assessmentId,
               system,

@@ -603,6 +603,26 @@ describe("the screen cannot colour a dataset by itself", () => {
     );
   });
 
+  it("marks a saved text reference without a registered asset as reference only", async () => {
+    mockLoad({ aliases: [{ id: "legacy", source_system: "CMMS", source_alias: "P-9", canonical_asset_ref: "pump nine", canonical_asset_id: null, resolved: true }] });
+    renderRoom();
+    expect(await screen.findByTestId("alias-legacy")).toHaveTextContent("Reference only");
+  });
+
+  it("preserves the selected asset and source identifier after a refused save", async () => {
+    renderRoom();
+    await screen.findByRole("option", { name: "HT-101 — Haul Truck 101" });
+    fireEvent.change(screen.getByLabelText("Alias source system"), { target: { value: "CMMS" } });
+    fireEvent.change(screen.getByLabelText("Source alias"), { target: { value: "legacy-truck" } });
+    fireEvent.change(screen.getByLabelText("Canonical asset"), { target: { value: "asset-1" } });
+    rpc.mockResolvedValueOnce({ error: { message: "Mapping refused" }, data: null });
+    fireEvent.click(screen.getByRole("button", { name: "Map alias" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Mapping refused");
+    expect(screen.getByLabelText("Source alias")).toHaveValue("legacy-truck");
+    expect(screen.getByLabelText("Canonical asset")).toHaveValue("asset-1");
+    expect(screen.getByLabelText("Alias source system")).toHaveValue("CMMS");
+  });
+
   it("offers the tenant's own assets, and only those RLS returned", async () => {
     renderRoom();
     await waitFor(() =>
