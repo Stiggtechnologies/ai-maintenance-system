@@ -38,6 +38,9 @@ jobs:
       - name: Prepare clean local Supabase state
         run: supabase stop --all --no-backup || true
 
+      - name: Require email confirmation in the disposable stack
+        run: sed -i '/^\[auth.email\]$/,/^\[/ s/^enable_confirmations = false$/enable_confirmations = true/' supabase/config.toml
+
       - name: Start full migration chain
         run: bash scripts/ci-start-supabase.sh /tmp/ria-supabase-start.log /tmp/ria-supabase-diagnostics.txt
 

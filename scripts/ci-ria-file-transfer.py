@@ -1,8 +1,13 @@
 """Round-trip a synthetic CSV between two accounts on the disposable CI stack."""
+import html
+from http.client import HTTPConnection
 import json
 import os
+import re
 import secrets
+import time
 import subprocess
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
@@ -25,11 +30,49 @@ def request(path, token, *, payload=None, csv=None):
         return response.read()
 
 
+def confirm_in_local_mailbox(email, destination):
+    mailbox = "http://127.0.0.1:54324/api/v1"
+    for _ in range(30):
+        with urlopen(mailbox + "/messages", timeout=5) as response:
+            messages = json.load(response)["messages"]
+        match = next((m for m in messages if any(to["Address"] == email for to in m["To"])), None)
+        if match:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Disposable inbox did not receive the confirmation email")
+    with urlopen(mailbox + "/message/" + match["ID"], timeout=5) as response:
+        body = json.load(response)["HTML"]
+    for href in re.findall(r'href="([^"]+)"', body, re.I):
+        link = urlsplit(html.unescape(href))
+        if link.path == "/auth/v1/verify":
+            break
+    else:
+        raise RuntimeError("Missing email verification link")
+    assert link.scheme == "http" and link.hostname in {"127.0.0.1", "localhost"} and link.port == 54321
+    # Inspect the redirect without sending the fragment or credentials anywhere.
+    conn = HTTPConnection("127.0.0.1", 54321, timeout=10)
+    try:
+        conn.request("GET", link.path + "?" + link.query)
+        verification = conn.getresponse()
+        assert verification.status in (302, 303)
+        landing = urlsplit(verification.getheader("Location", ""))
+        assert landing._replace(fragment="").geturl() == destination
+        assert parse_qs(landing.fragment).get("access_token")
+    finally:
+        conn.close()
+
+
 def signup(metadata):
     email = f"ria-{uuid4()}@example.invalid"
-    result = json.loads(request("/auth/v1/signup", anon_key, payload={
-        "email": email, "password": secrets.token_urlsafe(24), "data": metadata,
-    }))
+    credentials = {"email": email, "password": secrets.token_urlsafe(24)}
+    destination = "http://localhost:5173/signin"
+    response = json.loads(request("/auth/v1/signup?" + urlencode({"redirect_to": destination}), anon_key,
+                                  payload={**credentials, "data": metadata}))
+    assert "access_token" not in response, "Disposable signup issued a session before email confirmation"
+    confirm_in_local_mailbox(email, destination)
+    result = json.loads(request("/auth/v1/token?grant_type=password", anon_key, payload=credentials))
+    assert result["user"]["email"] == email and result["user"]["email_confirmed_at"]
     return UUID(result["user"]["id"]), result["access_token"], email
 
 
