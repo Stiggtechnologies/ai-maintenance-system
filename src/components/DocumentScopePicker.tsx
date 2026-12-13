@@ -5,7 +5,11 @@ import {
   type DocumentScopeMatch,
 } from "../services/controlledDocumentsService";
 
-export function DocumentScopePicker() {
+export function DocumentScopePicker({
+  onSelect,
+}: {
+  onSelect?: (scope: DocumentScopeMatch | null) => void;
+} = {}) {
   const [kind, setKind] = useState<DocumentScopeKind | "">("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<DocumentScopeMatch[]>([]);
@@ -37,6 +41,7 @@ export function DocumentScopePicker() {
   }, [kind, query]);
 
   function changeQuery(value: string) {
+    onSelect?.(null);
     setQuery(value);
     setMatches([]);
     setSelectedId("");
@@ -80,7 +85,13 @@ export function DocumentScopePicker() {
               className="block w-full"
               required
               value={selectedId}
-              onChange={(event) => setSelectedId(event.target.value)}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+                onSelect?.(
+                  matches.find((match) => match.id === event.target.value) ??
+                    null,
+                );
+              }}
             >
               <option value="">Choose a match</option>
               {matches.map((match) => (
