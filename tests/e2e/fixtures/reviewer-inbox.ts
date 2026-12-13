@@ -1,10 +1,9 @@
-// Recipient-side acceptance on the disposable CI stack. The sender's AAL2 UI
-// is covered separately. All mail is captured by the local testing mailbox.
+// Identity setup only. The product sends the invitation to the local testing mailbox.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
-export async function stageReviewerInvitation(caseId: string) {
+export async function createDisposableReviewAdministrator() {
   if (process.env.GITHUB_ACTIONS !== "true") throw new Error("Requires the disposable Actions mail fixture");
   const local = "http://127.0.0.1:54321";
   const settings = execFileSync("supabase", ["status", "-o", "env"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -12,22 +11,16 @@ export async function stageReviewerInvitation(caseId: string) {
   const key = setting("SERVICE_ROLE_KEY");
   if (setting("API_URL") !== local || !key) throw new Error("Disposable local Auth fixture is unavailable");
   const client = createClient(local, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const email = "reviewer-" + randomUUID() + "@example.invalid";
-  const redirect = new URL("http://localhost:5173/signin");
-  redirect.searchParams.set("returnTo", "/get-started?case=" + caseId + "&view=evaluation");
-  const admin = await client.from("user_profiles").select("id,organization_id").eq("email", "admin@syncai.ca").single();
-  if (admin.error || !admin.data) throw new Error("Synthetic administrator missing");
-  const invited = await client.auth.admin.inviteUserByEmail(email, {
-    data: { full_name: "Synthetic reviewer", syncai_invitation: "decision_case" }, redirectTo: redirect.href,
+  const email = "journey-admin-" + randomUUID() + "@example.invalid";
+  const password = randomUUID() + "aA1!";
+  const created = await client.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error("Could not create disposable reviewer");
+  const profile = await client.from("user_profiles").upsert({
+    id: created.data.user.id, organization_id: "11111111-1111-1111-1111-111111111111",
+    role: "admin", email, full_name: "Journey test reviewer",
   });
-  if (invited.error || !invited.data.user) throw new Error("Local Auth refused the synthetic reviewer invitation");
-  const registered = await client.rpc("register_decision_case_invitation", {
-    p_actor_id: admin.data.id, p_organization_id: admin.data.organization_id, p_case_id: caseId,
-    p_invited_user_id: invited.data.user.id, p_email: email, p_name: "Synthetic reviewer",
-    p_delivery_status: "submitted", p_detail: "Submitted to the disposable local mail provider.",
-  });
-  if (registered.error || registered.data?.status !== "submitted") throw new Error("Reviewer registration did not return a submitted receipt");
-  return email;
+  if (profile.error) throw new Error("Could not prepare the disposable reviewer profile");
+  return { email, password };
 }
 
 export async function readReviewerLink(email: string) {

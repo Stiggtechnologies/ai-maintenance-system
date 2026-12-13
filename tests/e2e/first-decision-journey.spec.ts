@@ -1,5 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { stageReviewerInvitation, readReviewerLink } from "./fixtures/reviewer-inbox";
+import { randomUUID } from "node:crypto";
+import { activateDisposableAuthenticator } from "./fixtures/journey-authenticator";
+import { createDisposableReviewAdministrator, readReviewerLink } from "./fixtures/reviewer-inbox";
 import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
 
 /**
@@ -12,8 +14,7 @@ import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
  * data, engineering limits or invented value. This witness does not replace the
  * two mandatory human acceptance runs on the deployed commit.
  *
- * Steps that need a capability this local stack cannot honestly provide are
- * declared with test.fixme and the reason, so the gap stays visible.
+ * The protected reviewer and email flow uses a separate local account and the disposable inbox.
  */
 
 const DEMO = { email: "demo@syncai.ca", password: "Demo123!@#" }; // reliability_engineer
@@ -26,7 +27,7 @@ const EXPECTED = "Synthetic expected result: inspection completed and finding re
 const ACTUAL = "Synthetic measured result: inspection completed, finding recorded by the verification owner";
 
 // The recipient test opens a single-use sign-in link. Keep it out of replay artifacts.
-test.use({ trace: "off" });
+test.use({ trace: "off", screenshot: "off", video: "off" });
 test.describe.configure({ mode: "serial" });
 
 async function openCase(page: Page, caseId: string) {
@@ -51,6 +52,7 @@ async function contextFor(browser: Browser, page?: Page): Promise<BrowserContext
 }
 
 let caseId = "";
+let reviewPath = "";
 
 test("first decision journey: anonymous question to approved, verified, resumable case", async ({ page, browser }) => {
   test.setTimeout(240_000);
@@ -233,7 +235,10 @@ test("first decision journey: anonymous question to approved, verified, resumabl
       await options.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
       await form.getByRole("button", { name: "Register for independent review" }).click();
       await expect(form.getByRole("status")).toContainText("under independent review");
-      await expect(form.getByRole("link", { name: `Review link for FDJ-${caseId} revision A` })).toBeVisible();
+      const handoff = form.getByRole("link", { name: `Review link for FDJ-${caseId} revision A` });
+      await expect(handoff).toBeVisible();
+      reviewPath = (await handoff.getAttribute("href")) ?? "";
+      expect(reviewPath).toMatch(/^\/knowledge\?source=.+&revision=/);
       await expect(form.getByRole("button", { name: "Mark revision effective" })).toHaveCount(0);
     } finally {
       await control.close();
@@ -403,24 +408,45 @@ test("21 negative — another tenant cannot open the case", async ({ browser }) 
   }
 });
 
-// Declared gaps: these steps are part of the contract but this local witness
-// cannot honestly exercise them yet. Each stays visible until it is covered.
-test.fixme("15 — approved source mappings for the selected site, asset and component", () => {
-  // Needs a governed source mapping for a selected site/asset/component in the
-  // demo tenant; no mapping fixture exists for the journey yet.
-});
-test.fixme("20 — administrator submits through the AAL2-protected sender UI", () => {
-  // Sending requires an AAL2 administrator session and a mail provider; the
-  // local stack has neither, and delivery must not be simulated.
-});
-
-test.describe("recipient-side workspace invitation", () => {
-
-  test("a new viewer accepts the captured email and opens the saved case in a clean browser", async ({ page }) => {
+test.describe("independent review and workspace invitation", () => {
+  test("15 and 20 — a second reviewer approves the installation and sends the case to a new viewer", async ({ browser, page }) => {
+    test.setTimeout(120_000);
     assertLocalBackend();
-    test.skip(process.env.GITHUB_ACTIONS !== "true", "requires the disposable email fixture");
+    test.skip(process.env.GITHUB_ACTIONS !== "true", "requires the disposable Auth service and email inbox");
     expect(caseId).toBeTruthy();
-    const email = await stageReviewerInvitation(caseId);
+    expect(reviewPath).toBeTruthy();
+    const email = "reviewer-" + randomUUID() + "@example.invalid";
+    const reviewerContext = await contextFor(browser);
+    try {
+      const reviewer = await reviewerContext.newPage();
+      const identity = await createDisposableReviewAdministrator();
+      await signIn(reviewer, identity);
+      await activateDisposableAuthenticator(reviewer);
+      await reviewer.goto(reviewPath);
+      const register = reviewer.getByRole("region", { name: "Controlled technical documents" });
+      await expect(register).toContainText(`FDJ-${caseId} · rev A`);
+      await expect(register).toContainText("Component · Journey test coupling");
+      await register.getByPlaceholder("Independent review basis (minimum 20 characters)").fill(
+        "Independent synthetic review of the cited revision and its registered coupling installation."
+      );
+      await register.getByRole("button", { name: "Mark revision effective" }).click();
+      await expect(register.getByRole("status")).toContainText("now has controlled standing");
+      await openCase(reviewer, caseId);
+      await reviewer.getByTestId("spine-provenance-toggle").click();
+      const source = reviewer.getByTestId("spine-provenance");
+      await source.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+      await expect(source).toContainText(`FDJ-${caseId} · Revision A · effective`);
+      await source.getByLabel("Registered equipment scope").selectOption("component");
+      await source.getByLabel("Search by name or asset tag").fill("FDJ-P-17");
+      const matches = source.getByLabel("Matching equipment");
+      await matches.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
+      await expect(source).toContainText("The approved revision matches the selected equipment scope.");
+      await reviewer.getByLabel("Reviewer’s work email").fill(email);
+      await reviewer.getByRole("button", { name: "Send secure workspace invitation" }).click();
+      await expect(reviewer.getByTestId("spine-invite-status")).toContainText(email + " · submitted");
+    } finally {
+      await reviewerContext.close();
+    }
     let href: string | null = null;
     await expect.poll(async () => {
       href = await readReviewerLink(email);
