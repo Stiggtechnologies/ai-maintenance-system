@@ -97,6 +97,7 @@ export async function signUp(data: SignUpData): Promise<SignUpResult> {
       email: data.email,
       password: data.password,
       options: {
+        emailRedirectTo: new URL("/signin", window.location.origin).href,
         data: {
           full_name: data.fullName,
           company: data.company,

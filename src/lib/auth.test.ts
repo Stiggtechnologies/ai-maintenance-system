@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { User } from '@supabase/supabase-js';
-import { resolveAuthSource, type SignUpData } from './auth';
+import { resolveAuthSource, signUp, type SignUpData } from './auth';
 
 describe('Auth types', () => {
   it('SignUpData interface has required fields', () => {
@@ -29,4 +29,27 @@ describe('Auth types', () => {
 
     expect(resolveAuthSource(user)).toBe('azure_ad');
   });
+});
+
+it('returns email confirmation to app sign-in without including the private draft URL', async () => {
+  const { supabase } = await import('./supabase');
+  const signup = vi.spyOn(supabase.auth, 'signUp').mockResolvedValue({
+    data: { user: { id: 'evaluation-user' } as User, session: null },
+    error: null,
+  });
+  const originalLocation = window.location.href;
+  try {
+    window.history.replaceState(null, '', '/?view=signup&returnTo=%2Fworkspace%2Fcases%2Fdraft-test');
+    const result = await signUp({
+      email: 'evaluator@example.test', password: 'fixture-only', fullName: 'Test Evaluator',
+      company: 'Test Company', role: 'engineer', industry: 'manufacturing',
+    });
+    expect(signup).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({ emailRedirectTo: window.location.origin + '/signin' }),
+    }));
+    expect(result).toEqual({ success: true, requiresConfirmation: true });
+  } finally {
+    signup.mockRestore();
+    window.history.replaceState(null, '', originalLocation);
+  }
 });
