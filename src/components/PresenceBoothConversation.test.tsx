@@ -133,6 +133,22 @@ function renderBooth(
 }
 
 describe("PresenceBoothConversation", () => {
+  it("keeps an oversized typed question editable until it can be sent in full", async () => {
+    renderBooth({ caseBound: true });
+    const input = screen.getByRole("textbox");
+    const submit = screen.getByRole("button", { name: /send question/i });
+    const question = "Why did the pump trip? ".padEnd(2396, "x") + " END";
+    fireEvent.change(input, { target: { value: question + "!" } });
+    fireEvent.click(submit);
+    expect(screen.getByRole("alert")).toHaveTextContent("2400-character limit");
+    expect(input).toHaveValue(question + "!");
+    expect(askBooth).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: question } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(askBooth).toHaveBeenCalledTimes(1));
+    expect(askBooth.mock.calls[0][0]).toContain("QUESTION: " + question);
+  });
+
   it("does not default to hold-to-talk", () => {
     renderBooth();
     expect(screen.getByTestId("presence-booth")).toHaveAttribute(

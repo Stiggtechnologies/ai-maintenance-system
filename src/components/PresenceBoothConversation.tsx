@@ -64,6 +64,7 @@ import {
   persistPresenceVault,
 } from "../lib/presence/vaultClient";
 import {
+  decisionQuestionLimit,
   formatUnboundLiveQuestion,
   promptNamesConcreteSubject,
 } from "../lib/decision-case-honesty";
@@ -111,6 +112,7 @@ export function PresenceBoothConversation({
   onMemoryChange,
 }: PresenceBoothConversationProps) {
   const [input, setInput] = useState("");
+  const [questionError, setQuestionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [holdToTalk, setHoldToTalk] = useState(() =>
     typeof window === "undefined"
@@ -434,6 +436,7 @@ export function PresenceBoothConversation({
   const send = async (raw: string, channel: RoomChannel = "typed") => {
     const question = raw.trim();
     if (!signedIn || !question || busyRef.current) return;
+    setQuestionError("");
     const decision = decideRoomTurn({
       text: question,
       channel,
@@ -464,6 +467,19 @@ export function PresenceBoothConversation({
       persist(withUser, nextSubject);
       return;
     }
+    const newSubject = !caseBound && promptNamesConcreteSubject(question);
+    const limit = decisionQuestionLimit(question, newSubject);
+    if (question.length > limit) {
+      clearSilenceTimer();
+      setListenPaused(true);
+      stopDictation();
+      utteranceRef.current = "";
+      heardDisplayRef.current = "";
+      heldTranscript.current = "";
+      setInput(raw);
+      setQuestionError(`Your question exceeds the ${limit}-character limit. Shorten it and send again.`);
+      return;
+    }
     const fast = resolveBoothFastPath(question, givenName);
     setInput("");
     heldTranscript.current = "";
@@ -490,7 +506,7 @@ export function PresenceBoothConversation({
       persist(withUser, nextSubject);
       stopSpeech();
       const askQuestion =
-        !caseBound && promptNamesConcreteSubject(question)
+        newSubject
           ? formatUnboundLiveQuestion(question)
           : question;
       const roomIntent =
@@ -673,7 +689,10 @@ export function PresenceBoothConversation({
         </button>
         <input
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => {
+            setQuestionError("");
+            setInput(event.target.value);
+          }}
           placeholder={
             dictationSupported
               ? holdToTalk
@@ -698,6 +717,7 @@ export function PresenceBoothConversation({
           Send
         </button>
       </form>
+      {questionError && <p role="alert" className="text-xs text-amber-300">{questionError}</p>}
     </div>
   );
 }
