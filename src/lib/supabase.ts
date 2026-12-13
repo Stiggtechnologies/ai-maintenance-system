@@ -36,8 +36,13 @@ export const supabase = createClient(
       // performs its own exchange so it can verify the resulting provider and
       // user before routing into the application; other supported Auth links
       // (for example password recovery) continue to be detected automatically.
+      // /auth/confirm is the exception: invite and recovery mail links land
+      // there with a single-use token_hash, and the page verifies only after
+      // a button press so a scanner that fetches the URL does not consume it.
       flowType: "pkce",
-      detectSessionInUrl: (url) => url.pathname !== "/auth/callback/azure",
+      detectSessionInUrl: (url) =>
+        url.pathname !== "/auth/callback/azure" &&
+        url.pathname !== "/auth/confirm",
       experimental: { appendPkceFlowIdToRedirects: true },
     },
     global: { fetch: fetchWithTimeout },
