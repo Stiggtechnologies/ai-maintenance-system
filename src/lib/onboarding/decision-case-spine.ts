@@ -1528,6 +1528,7 @@ export function verificationFromCase(
 }
 
 export type ProvenanceCite = {
+  governedSourceId?: string;
   id: string;
   title: string;
   sourceSystem: string;
@@ -1574,16 +1575,20 @@ export function provenanceFromCase(decisionCase: DecisionCase): {
 } {
   const cites = decisionCase.evidence
     .filter((item) => item.quality === "high" || item.quality === "medium")
-    .map((item) => ({
-      id: item.id,
-      title: item.title,
-      sourceSystem: item.sourceSystem,
-      lineage: item.lineage,
-      quality: item.quality,
-      summary: item.summary,
-      revision: citeRevision(item),
-      accessScope: citeAccessScope(item),
-    }));
+    .map((item) => {
+      const receipt = (item as WalkthroughDecisionEvidence).sourceReceipt;
+      return {
+        id: item.id,
+        governedSourceId: receipt?.kind === "governed_document" ? receipt.sourceId : undefined,
+        title: item.title,
+        sourceSystem: item.sourceSystem,
+        lineage: item.lineage,
+        quality: item.quality,
+        summary: item.summary,
+        revision: citeRevision(item),
+        accessScope: citeAccessScope(item),
+      };
+    });
   return {
     cites,
     note:

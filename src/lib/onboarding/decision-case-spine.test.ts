@@ -822,6 +822,8 @@ describe("provenance cites (journey step 14)", () => {
     const cites = provenanceFromCase(both).cites;
     const g = cites.find((c) => c.sourceSystem === "SyncAI governed document intake")!;
     const m = cites.find((c) => c.sourceSystem !== "SyncAI governed document intake")!;
+    expect(g.governedSourceId).toBe("decision-case-test-inspection");
+    expect(m.governedSourceId).toBeUndefined();
     expect(g.revision).toContain("Knowledge source decision-case-test-inspection · indexed · cleared");
     expect(g.revision).toContain("No document revision or equipment configuration was recorded");
     expect(g.accessScope).toContain("only within your organization");

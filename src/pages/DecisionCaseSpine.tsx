@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
+import { DecisionSourceApplicability } from "../components/DecisionSourceApplicability";
 import { useOptionalAuth } from "../components/AuthProvider";
 import { stageDecisionCaseHandoff } from "../lib/decision-case";
 import type { DecisionCase, DecisionIndustryId } from "../lib/decision-case";
@@ -1168,6 +1169,12 @@ export function DecisionCaseSpine({
                     >
                       Access · {cite.accessScope}
                     </p>
+                    {auth?.user && cite.governedSourceId && (
+                      <DecisionSourceApplicability
+                        key={JSON.stringify([auth.user.id, cite.governedSourceId, decisionCase.id])}
+                        sourceId={cite.governedSourceId}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
