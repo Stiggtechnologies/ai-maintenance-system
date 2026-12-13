@@ -253,10 +253,19 @@ function namedSiteOrFleetCode(value: string): boolean {
  * `provisional_new_subject`, so the live RE path is used without editing
  * that contract.
  */
+export const MAX_DECISION_QUESTION_LENGTH = 2400;
+
+function unboundQuestionPrefix(prompt: string): string {
+  return /^new subject\b/i.test(prompt.trim()) ? "" : UNBOUND_LIVE_SUBJECT_PREFIX + " ";
+}
+
+export function decisionQuestionLimit(prompt: string, unboundPublic: boolean): number {
+  return MAX_DECISION_QUESTION_LENGTH - (unboundPublic ? unboundQuestionPrefix(prompt).length : 0);
+}
+
 export function formatUnboundLiveQuestion(prompt: string): string {
   const trimmed = prompt.trim();
-  if (/^new subject\b/i.test(trimmed)) return trimmed.slice(0, 2400);
-  return `${UNBOUND_LIVE_SUBJECT_PREFIX} ${trimmed}`.slice(0, 2400);
+  return (unboundQuestionPrefix(trimmed) + trimmed).slice(0, MAX_DECISION_QUESTION_LENGTH);
 }
 
 /** Strip leftover seed plant facts before calling the public agent unbound. */

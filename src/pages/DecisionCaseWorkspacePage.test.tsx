@@ -487,6 +487,20 @@ describe("DecisionCaseWorkspacePage — Bolt first paint", () => {
     expect(composer).toBeTruthy();
   });
 
+  it("retains oversized pasted evidence for editing before sending", async () => {
+    renderWorkspace();
+    const composer = screen.getByPlaceholderText(ASK_PLACEHOLDER);
+    const evidence = "WO-101,inspection\n".repeat(150);
+    fireEvent.change(composer, { target: { value: evidence } });
+    fireEvent.click(screen.getByTitle("Send message"));
+    expect(await screen.findByText(/characters over the limit/)).toBeVisible();
+    expect(composer).toHaveValue(evidence);
+    fireEvent.change(composer, { target: { value: "Review WO-101 inspection." } });
+    fireEvent.click(screen.getByTitle("Send message"));
+    expect(await screen.findByText("The evidence plan is the highest-value governed next action.")).toBeVisible();
+    expect(screen.queryByText(/characters over the limit/)).toBeNull();
+  });
+
   it("keeps conversation central and generates a reply", async () => {
     renderWorkspace();
     fireEvent.change(screen.getByPlaceholderText(ASK_PLACEHOLDER), {

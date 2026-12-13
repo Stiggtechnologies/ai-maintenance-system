@@ -75,7 +75,7 @@ export async function profileAttachment(file: File): Promise<AttachmentResult> {
 
   if (file.size > MAX_ATTACHMENT_BYTES) {
     return {
-      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit here is ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB so the page stays responsive. Attach an extract, or use the 48-hour value proof for a full history.`,
+      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit here is ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB so the page stays responsive. Export only the rows and columns needed for this question.`,
     };
   }
   if (file.size === 0) return { error: "That file is empty." };

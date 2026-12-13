@@ -94,6 +94,7 @@ import {
   createHonestEmptyDecisionCase,
   isSeedDecisionCaseId,
   resolveDecisionAskBinding,
+  decisionQuestionLimit,
 } from "../lib/decision-case-honesty";
 import { classifyDecisionQuestionScope } from "../lib/reliability-agent-contract";
 import {
@@ -786,8 +787,9 @@ export function DecisionCaseWorkspacePage({
       .filter(Boolean)
       .join("\n\n");
     if (!text || replying) return;
-    if (attachment && includeFullExtract && text.length > 2387) {
-      setAttachmentError("Shorten the question so the full extract fits in this message.");
+    const limit = decisionQuestionLimit(text, publicMode && !askBinding.bound);
+    if (text.length > limit) {
+      setAttachmentError(`This message is ${text.length - limit} characters over the limit. Shorten the question or use a smaller extract, then send again.`);
       return;
     }
     if (
