@@ -14,7 +14,7 @@ import {
   buildReliabilityEngineerPrompt,
   sanitizeReliabilityCitations,
 } from "../_shared/reliability-engineer-core.ts";
-import { selectReliabilitySpecialists } from "../_shared/reliability-specialists.ts";
+import { buildSpecialistBrief, selectReliabilitySpecialists } from "../_shared/reliability-specialists.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -441,9 +441,11 @@ Deno.serve(async (req) => {
   }
 
   const scenario = scenarios[body.scenarioId as ScenarioId];
+  const assessmentSubject = `${scenario.asset} ${question}`;
+  const specialists = selectReliabilitySpecialists(assessmentSubject);
   const knowledge = await retrieveReliabilityContext(
     admin,
-    `${scenario.asset} ${question}`,
+    assessmentSubject,
     { publicOnly: true, limitPerClaim: 3 },
   );
   const instructions = appendApprovedReliabilityContext(
@@ -451,7 +453,7 @@ Deno.serve(async (req) => {
       industry: "asset-intensive reliability engineering",
       accessMode: "public",
       structuredOutput: true,
-    })}\nProduce a concise, board-ready but field-usable assessment. Retrieved passages support authorized general claims, not observations about the demonstrated asset. Return the required JSON only.`,
+    })}\nSelected Reliability Engineer lenses:\n${buildSpecialistBrief(specialists)}\nProduce a concise, board-ready but field-usable assessment. Retrieved passages support authorized general claims, not observations about the demonstrated asset. Return the required JSON only.`,
     knowledge.promptContext,
   );
   const input = [
