@@ -580,6 +580,23 @@ describe("decisionCaseService", () => {
     expect(reply.message.text).not.toContain("5 failures in 9 months");
   });
 
+  it("keeps a source request on the new equipment after a customer switches subjects", async () => {
+    const [pump] = createSeedDecisionCases();
+    runPublicAgentMock.mockResolvedValue({
+      status: "success", response: "The fan has no supplied records.", knowledgeBaseUsed: false, citations: [],
+    });
+    const first = await askDecisionCase(pump, "Different asset: North Station fan", { publicMode: true });
+    pump.messages.push({ ...first.message, questionScope: first.scope });
+    const followUp = await askDecisionCase(pump, "Show the exact source records.", { publicMode: true });
+    expect(followUp.scope).toBe("provisional_new_subject");
+    expect(followUp.source).toBe("live");
+    expect(runPublicAgentMock).toHaveBeenCalledTimes(2);
+    const original = await askDecisionCase(pump, "Back to the original case. Show the exact source records.", { publicMode: true });
+    expect(original.scope).toBe("active_case");
+    expect(original.source).toBe("deterministic");
+    expect(original.message.text).toContain("5 failures in 9 months");
+  });
+
   it("never substitutes the active case when new-subject live analysis fails", async () => {
     const [pump] = createSeedDecisionCases();
     runPublicAgentMock.mockResolvedValue({

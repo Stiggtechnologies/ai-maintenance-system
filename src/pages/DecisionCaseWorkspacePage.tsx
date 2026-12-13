@@ -839,7 +839,7 @@ export function DecisionCaseWorkspacePage({
       });
       updateCase((current) => ({
         ...current,
-        messages: [...current.messages, response.message],
+        messages: [...current.messages, { ...response.message, questionScope: response.scope }],
         tokensUsed: current.tokensUsed + response.estimatedTokens,
       }));
     } catch {

@@ -26,6 +26,7 @@ export interface DecisionMessage {
   text: string;
   createdAt: string;
   meta?: string;
+  questionScope?: "active_case" | "provisional_new_subject";
 }
 
 export interface DecisionEvidence {

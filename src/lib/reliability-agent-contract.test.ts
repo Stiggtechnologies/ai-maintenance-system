@@ -67,6 +67,17 @@ describe("reliability agent behavior contract", () => {
     ).toBe("provisional_new_subject");
   });
 
+  it("keeps follow-up questions on the provisional asset until the user returns to the saved case", () => {
+    const [active] = createSeedDecisionCases();
+    active.messages = [
+      { id: "reply", role: "assistant", author: "SyncAI", createdAt: "", text: "Fan review", questionScope: "provisional_new_subject" },
+      { id: "next", role: "user", author: "You", createdAt: "", text: "Which reading comes first?" },
+    ];
+    expect(classifyDecisionQuestionScope(active, "Which reading comes first?")).toBe("provisional_new_subject");
+    expect(isActiveCaseTraceRequest(active, "Show the exact source records")).toBe(false);
+    expect(classifyDecisionQuestionScope(active, "Back to the original case")).toBe("active_case");
+  });
+
   it("recognizes an OEM model as a new subject even in a short follow-up", () => {
     const [active] = createSeedDecisionCases({ industry: "mining" });
 
