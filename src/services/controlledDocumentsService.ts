@@ -48,6 +48,7 @@ export interface ControlledDocument {
   applicability: string;
   effectiveAt: string | null;
   reviewDueAt: string | null;
+  componentId?: string | null;
   assetId: string | null;
   siteId: string | null;
   standardWorkId: number | null;
@@ -79,6 +80,7 @@ export interface RegisterControlledDocumentInput {
   applicability: string;
   basis: string;
   reviewDueAt?: string | null;
+  componentId?: string | null;
   assetId?: string | null;
   siteId?: string | null;
   standardWorkId?: number | null;
@@ -128,6 +130,7 @@ export async function registerControlledDocument(
       applicability: input.applicability.trim(),
       basis: input.basis.trim(),
       reviewDueAt: input.reviewDueAt || null,
+      componentId: input.componentId?.trim() || null,
       assetId: input.assetId?.trim() || null,
       siteId: input.siteId?.trim() || null,
       standardWorkId: input.standardWorkId ?? null,

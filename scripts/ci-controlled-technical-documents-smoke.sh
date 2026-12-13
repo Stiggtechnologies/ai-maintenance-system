@@ -9,6 +9,7 @@ eval "$(supabase status -o env | grep -E '^(ANON_KEY|API_URL|JWT_SECRET)=')"
 
 uuid(){ python3 -c 'import uuid; print(uuid.uuid4())'; }
 ORG=$(uuid); FOREIGN_ORG=$(uuid); CONTROLLER=$(uuid); REVIEWER=$(uuid); TECH=$(uuid); FOREIGN=$(uuid)
+SITE=$(uuid); OTHER_SITE=$(uuid); ASSET=$(uuid); SECOND_ASSET=$(uuid); COMPONENT=$(uuid)
 CONTROLLER_FACTOR=$(uuid); REVIEWER_FACTOR=$(uuid); FOREIGN_FACTOR=$(uuid)
 
 jwt(){
@@ -37,6 +38,9 @@ review_doc(){ rpc "$REVIEWER_AAL2" review_controlled_technical_document "{\"p_do
 PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<PSQL
 insert into organizations(id,name) values
   ('$ORG','C2.09 controlled document tenant'),('$FOREIGN_ORG','C2.09 foreign tenant');
+insert into sites(id,organization_id,name) values ('$SITE','$ORG','North'),('$OTHER_SITE','$ORG','South');
+insert into assets(id,organization_id,site_id,name) values ('$ASSET','$ORG','$SITE','Pump'),('$SECOND_ASSET','$ORG','$OTHER_SITE','Spare pump');
+insert into components(id,organization_id,asset_id,name) values ('$COMPONENT','$ORG','$ASSET','Installed pump seal');
 insert into auth.users(instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,
   created_at,updated_at,raw_app_meta_data,raw_user_meta_data,confirmation_token,
   recovery_token,email_change,email_change_token_new,email_change_token_current,
@@ -108,7 +112,11 @@ expect_error "$MISSING_INSPECTION" 'canonical same-tenant evidence'
 
 R_DRAWING=$(register_doc "$DRAWING_A" '{"kind":"drawing","documentNumber":"DWG-100","revisionLabel":"A","applicability":"North plant process-water system and installed pump train.","basis":"Approved issue and field redline establish this exact revision."}')
 R_PID=$(register_doc "$PID" '{"kind":"pid","documentNumber":"PID-100","revisionLabel":"A","applicability":"North plant process-water flow path and isolation boundary.","basis":"Approved issue and field walkdown establish this exact revision."}')
-R_MANUAL=$(register_doc "$MANUAL" '{"kind":"manual","documentNumber":"MAN-100","revisionLabel":"A","applicability":"Pump P-100 make model and installed configuration only.","basis":"OEM issue and equipment nameplate establish applicability."}')
+MANUAL_RECORD='{"kind":"manual","documentNumber":"MAN-100","revisionLabel":"A","applicability":"Pump P-100 make model and installed configuration only.","basis":"OEM issue and equipment nameplate establish applicability."}'
+component_record(){ jq -c --arg component "$COMPONENT" '. + {componentId:$component}' <<< "$MANUAL_RECORD"; }
+WRONG_SITE_RECORD=$(component_record | jq -c --arg site "$OTHER_SITE" '. + {siteId:$site}')
+expect_error "$(register_doc "$MANUAL" "$WRONG_SITE_RECORD")" 'does not belong'
+R_MANUAL=$(register_doc "$MANUAL" "$(component_record)")
 R_PROCEDURE=$(register_doc "$PROCEDURE" "{\"kind\":\"procedure\",\"documentNumber\":\"SOP-100\",\"revisionLabel\":\"A\",\"applicability\":\"North plant lubrication route and named equipment.\",\"basis\":\"Human-verified standard work and exact upload establish the revision.\",\"standardWorkId\":$STANDARD_WORK}")
 R_STANDARD=$(register_doc "$STANDARD" "{\"kind\":\"engineering_standard\",\"documentNumber\":\"STD-100\",\"revisionLabel\":\"1\",\"applicability\":\"All named piping within the process-water system.\",\"basis\":\"Adopted governance standard and exact upload establish the revision.\",\"governanceStandardId\":\"$GOVERNANCE_STANDARD\"}")
 R_INSPECTION=$(register_doc "$INSPECTION" "{\"kind\":\"inspection_record\",\"documentNumber\":\"INSP-100\",\"revisionLabel\":\"1\",\"applicability\":\"Pump P-100 inspection at the recorded inspection date.\",\"basis\":\"Verified exact evidence item establishes controlled inspection standing.\",\"evidenceItemId\":\"$EVIDENCE\"}")
@@ -121,6 +129,9 @@ expect_error "$AAL1" 'AAL2 session'
 FOREIGN_REVIEW=$(rpc "$FOREIGN_AAL2" review_controlled_technical_document "{\"p_document_id\":\"$DRAWING_A\",\"p_decision\":\"effective\",\"p_basis\":\"Foreign reviewer must not see or decide this document.\"}")
 expect_error "$FOREIGN_REVIEW" 'outside the active tenant'
 
+psqlc "update components set asset_id='$SECOND_ASSET' where id='$COMPONENT'"
+expect_error "$(review_doc "$MANUAL")" 'installation changed'
+psqlc "update components set asset_id='$ASSET' where id='$COMPONENT'"
 for document in "$DRAWING_A" "$PID" "$MANUAL" "$PROCEDURE" "$STANDARD" "$INSPECTION"; do result=$(review_doc "$document"); noerr "$result"; test "$(field "$result" controlStatus)" = 'effective'; test "$(field "$result" segregationOfDuties)" = 'true'; test "$(field "$result" operationalAuthorization)" = 'false'; done
 
 # Revision B names and atomically supersedes the current effective revision.
@@ -131,9 +142,13 @@ test "$(psqlc "select string_agg(revision_label||':'||control_status,',' order b
 
 REGISTER=$(rpc "$REVIEWER_AAL2" get_controlled_technical_document_register '{}')
 noerr "$REGISTER"
-BODY="$REGISTER" python3 - <<'PY'
+SITE="$SITE" ASSET="$ASSET" COMPONENT="$COMPONENT" BODY="$REGISTER" python3 - <<'PY'
 import json,os
 x=json.loads(os.environ['BODY'])
+manual=next(d for d in x['documents'] if d['documentNumber']=='MAN-100')
+assert [manual[k] for k in ('siteId','assetId','componentId')]==[os.environ[k] for k in ('SITE','ASSET','COMPONENT')]
+assert manual['controlStatus']=='effective'
+assert all(d['componentId'] is None for d in x['documents'] if d['documentNumber']!='MAN-100')
 assert x['missingEffectiveKinds']==[],x
 assert all(x['coverage'][kind]>=1 for kind in ('drawing','pid','manual','procedure','inspection_record','engineering_standard')),x
 assert 'does not approve work' in x['decisionBoundary'],x

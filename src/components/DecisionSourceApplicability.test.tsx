@@ -7,7 +7,7 @@ vi.mock("../services/controlledDocumentsService", () => ({ getControlledDocument
 
 it("shows only revisions for the cited source and distinguishes lookup failure from an absent record", async () => {
   const record = { id: "revision-a", sourceId: "manual-a", documentNumber: "M-7", revisionLabel: "C",
-    controlStatus: "superseded", securityStatus: "cleared", applicability: "Original pump housing only.", siteId: "site-a", assetId: null };
+    controlStatus: "superseded", securityStatus: "cleared", applicability: "Original pump housing only.", siteId: "site-a", assetId: "pump-7", componentId: "seal-2" };
   const register = { documents: [record, { ...record, id: "other", sourceId: "manual-b", documentNumber: "M-99" }] };
   const lookup = vi.mocked(getControlledDocumentRegister);
   lookup.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ ...register, documents: [] } as unknown as Awaited<ReturnType<typeof getControlledDocumentRegister>>)
@@ -20,7 +20,8 @@ it("shows only revisions for the cited source and distinguishes lookup failure f
   expect(await screen.findByRole("status")).toHaveTextContent("no controlled revision");
   fireEvent.click(check);
   expect(await screen.findByText(/M-7 · Revision C/)).toHaveTextContent("superseded");
-  expect(screen.getByText("Asset · Unspecified")).toBeVisible();
+  expect(screen.getByText("Asset · pump-7")).toBeVisible();
+  expect(screen.getByText("Component · seal-2")).toBeVisible();
   expect(screen.getByText(/Original pump housing only/)).toBeVisible();
   expect(screen.queryByText(/M-99/)).toBeNull();
 });

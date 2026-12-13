@@ -108,6 +108,7 @@ export function ControlledTechnicalDocuments({
         reviewDueAt: reviewDue
           ? new Date(`${reviewDue}T00:00:00`).toISOString()
           : null,
+        componentId: String(values.get("componentId") ?? "") || null,
         assetId: String(values.get("assetId") ?? "") || null,
         siteId: String(values.get("siteId") ?? "") || null,
         standardWorkId: optionalInteger(values, "standardWorkId"),
@@ -425,6 +426,14 @@ export function ControlledTechnicalDocuments({
               </>
             )}
             <label className="text-sm text-industrial-text">
+              Installed component UUID (optional)
+              <input
+                name="componentId"
+                className="mt-1 block w-full rounded-lg border border-industrial-border bg-industrial-bg px-3 py-2"
+              />
+              <span className="text-xs">The register fills in the installed asset and site for this component.</span>
+            </label>
+            <label className="text-sm text-industrial-text">
               Asset UUID (optional)
               <input
                 name="assetId"
@@ -486,6 +495,7 @@ export function ControlledTechnicalDocuments({
                 </div>
                 <p className="mt-2 text-sm text-industrial-muted">
                   {document.applicability}
+                  {document.componentId && <span className="block">Installed component · {document.componentId}</span>}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-industrial-muted">
                   <span>

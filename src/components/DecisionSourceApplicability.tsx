@@ -32,6 +32,7 @@ export function DecisionSourceApplicability({ sourceId }: { sourceId: string }) 
           <p>{document.documentNumber} · Revision {document.revisionLabel} · {document.controlStatus.replaceAll("_", " ")} · {document.securityStatus}</p>
           <p>Recorded applicability · {document.applicability}</p>
           <p>Site · {document.siteId ?? "Unspecified"}</p>
+          <p>Component · {document.componentId ?? "Unspecified"}</p>
           <p>Asset · {document.assetId ?? "Unspecified"}</p>
         </div>
       ))}
