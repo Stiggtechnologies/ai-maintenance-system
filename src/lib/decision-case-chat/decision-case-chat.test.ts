@@ -176,6 +176,25 @@ describe("decision-case-chat prompt contract", () => {
     expect(prompts.systemPrompt).toContain("Do not transfer evidence");
   });
 
+  it("keeps an explicitly named new subject separate from earlier provisional assets", () => {
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      questionScope: "provisional_new_subject",
+      recentMessages: [
+        { role: "user", text: "Onboard a truck at West Yard" },
+        { role: "assistant", text: "West Yard inspection history" },
+        { role: "user", text: "New subject: East Plant pump vibration" },
+        { role: "assistant", text: "Check the measurement location at East Plant" },
+      ],
+    })!;
+    const followUp = buildReliabilityEngineerRequest(context, "Which reading comes first?");
+    expect(followUp.query).toContain("East Plant pump vibration");
+    expect(followUp.query).not.toContain("West Yard");
+    const fresh = buildReliabilityEngineerRequest(context, "Different asset: North Station fan");
+    expect(fresh.query).toContain("North Station fan");
+    expect(fresh.query).not.toMatch(/West Yard|East Plant/);
+  });
+
   it("delegates a subject change to the existing Reliability Engineer with intent intact", () => {
     const context = parsePublicDecisionCaseContext({
       ...rawContext,

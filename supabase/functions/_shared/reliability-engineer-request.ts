@@ -22,13 +22,24 @@ const ASSET_ONBOARDING_PATTERN =
 const SUBJECT_BOUNDARY_PATTERN =
   /\b(onboard|different asset|new asset|another asset|different subject|new subject|different topic|new topic|something else|look at a different)\b/i;
 
+// An explicit topic heading names a fresh thread even when the preceding
+// turns contain another provisional asset or an onboarding clarification.
+const NAMED_SUBJECT_CHANGE =
+  /\b(?:new|different|another)\s+(?:subject|topic|asset)\s*[:–—-]\s*\S/i;
+
 function recentSubjectConversation(
   messages: PublicDecisionCaseContext["recentMessages"],
+  question: string,
 ): string {
+  if (NAMED_SUBJECT_CHANGE.test(question)) return "";
   const bounded = messages.slice(-10);
   let start = -1;
   for (let index = bounded.length - 1; index >= 0; index -= 1) {
     const message = bounded[index];
+    if (message.role === "user" && NAMED_SUBJECT_CHANGE.test(message.text)) {
+      start = index;
+      break;
+    }
     if (
       message.role === "user" &&
       SUBJECT_BOUNDARY_PATTERN.test(message.text)
@@ -76,7 +87,7 @@ export function buildReliabilityEngineerRequest(
   const normalizedQuestion = question.trim();
 
   if (context.questionScope === "provisional_new_subject") {
-    const conversation = recentSubjectConversation(context.recentMessages);
+    const conversation = recentSubjectConversation(context.recentMessages, normalizedQuestion);
     const combinedRequest = `${conversation}\n${normalizedQuestion}`;
     const specialists = selectReliabilitySpecialists(combinedRequest);
     const depth = requestDepth(combinedRequest);
