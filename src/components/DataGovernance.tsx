@@ -25,6 +25,7 @@ import {
 } from "../lib/data-governance";
 import { LoadingState, ErrorState } from "./ui/AsyncStates";
 import { DataStewardAgentWorkbench } from "./DataStewardAgentWorkbench";
+import { MasterDataReview } from "./MasterDataReview";
 import { TimeSynchronizationAssurance } from "./TimeSynchronizationAssurance";
 
 interface Posture {
@@ -52,6 +53,7 @@ export function DataGovernance() {
   // while the governance readout retries; no approval or clock state is inferred.
   return (
     <div className="space-y-6">
+      <MasterDataReview />
       <DataGovernanceReadout />
       <TimeSynchronizationAssurance />
     </div>
