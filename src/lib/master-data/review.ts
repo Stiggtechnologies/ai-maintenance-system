@@ -1,3 +1,4 @@
+import type { Delta } from "./reconciliation";
 import { parseCSV } from "../fleet-import";
 import { assessSerial } from "../asset-identity/serials";
 // Export identifiers are scoped source keys, never SyncAI UUIDs. No asset upsert.
@@ -366,17 +367,34 @@ export function reconcile(data: Data, after: Data, changes: Draft[]) {
                 ? "Recheck evidence"
                 : "No flags";
     const expected = edits.get(key(r));
+    const deltas: Delta[] = [];
+    if (!ambiguous && old && now) {
+      const planned = proposed[r.kind][old.line - 1];
+      for (const field of fields[r.kind]) {
+        const before = old.row[field],
+          observed = now.row[field],
+          target = planned[field];
+        if (before === target && observed === before) continue;
+        const outcome =
+          before === target
+            ? "Unexpected"
+            : observed === target
+              ? "Matched"
+              : observed === before
+                ? "Unchanged"
+                : "Conflict";
+        deltas.push({ field, before, expected: target, observed, outcome });
+      }
+    }
     const match = !expected
       ? ""
       : ambiguous || !old || !now
         ? "Unverified"
-        : expected.every(
-              (c) =>
-                now.row[c.field] === proposed[r.kind][old.line - 1][c.field],
-            )
+        : deltas.filter((d) => d.outcome === "Matched").length ===
+            expected.length
           ? "Matches draft"
           : "Differs from draft";
-    return { kind: r.kind, id: r.id, old, now, status, match };
+    return { kind: r.kind, id: r.id, old, now, status, match, deltas };
   }
   return [
     ...left.map((r) =>

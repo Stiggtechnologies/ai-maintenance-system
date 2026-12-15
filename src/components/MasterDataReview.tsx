@@ -1,3 +1,4 @@
+import { compareSources, summarize } from "../lib/master-data/reconciliation";
 import { useMemo, useRef, useState } from "react";
 import {
   applyDraft,
@@ -10,9 +11,11 @@ import {
   review,
   type Draft,
   type Files,
+  type Kind,
 } from "../lib/master-data/review";
 import { sha256File } from "../lib/sync/attachments";
 
+type Mode = "source" | "after" | "restore" | "preflight";
 type Source = { files: Files; hashes: Files };
 type Session = { source: Source; changes: Draft[]; sample: boolean };
 const control =
@@ -52,6 +55,11 @@ export function MasterDataReview({
 } = {}) {
   const [revision, setRevision] = useState(0);
   const [session, setSession] = useState<Session>();
+  const [preflight, setPreflight] = useState<{
+    hashes: Files;
+    different: Kind[];
+    checkedAt: string;
+  }>();
   const [after, setAfter] = useState<Source>();
   const [error, setError] = useState("");
   const [edit, setEdit] = useState<Draft>();
@@ -66,24 +74,32 @@ export function MasterDataReview({
     if (!data || !session) return;
     const staged = applyDraft(data, session.changes);
     const actual = after ? read(after.files, true) : undefined;
+    const comparison = actual
+      ? reconcile(data, actual, session.changes)
+      : undefined;
     return {
+      summary: comparison
+        ? summarize(comparison, session.changes.length)
+        : undefined,
       baseline: review(data),
       preview: review(staged),
-      comparison: actual ? reconcile(data, actual, session.changes) : undefined,
+      comparison,
     };
   }, [data, session, after]);
   function reset(next?: Session) {
     nonce.current++;
     setRevision((v) => v + 1);
     setSession(next);
+    setPreflight(undefined);
     setAfter(undefined);
     setEdit(undefined);
     setPage(0);
     setQuery("");
     setError("");
   }
-  async function load(files: File[], mode: "source" | "after" | "restore") {
+  async function load(files: File[], mode: Mode) {
     if (!files.length) return;
+    setPreflight(undefined);
     if (mode === "source") reset();
     else {
       setAfter(undefined);
@@ -123,7 +139,13 @@ export function MasterDataReview({
       const source = await loadFiles(files);
       if (token !== nonce.current) return;
       if (mode === "source") reset({ source, changes: [], sample: false });
-      else if (data && session) {
+      else if (mode === "preflight" && session) {
+        setPreflight({
+          hashes: source.hashes,
+          different: compareSources(session.source.hashes, source.hashes),
+          checkedAt: new Date().toISOString(),
+        });
+      } else if (data && session) {
         reconcile(data, read(source.files, true), session.changes);
         setAfter(source);
       }
@@ -132,7 +154,7 @@ export function MasterDataReview({
         setError(e instanceof Error ? e.message : "Could not read extracts");
     }
   }
-  function chooser(label: string, mode: "source" | "after" | "restore") {
+  function chooser(label: string, mode: Mode) {
     return (
       <label className="block text-sm">
         {label}
@@ -414,6 +436,7 @@ export function MasterDataReview({
                   sample: session.sample,
                   hashes: session.source.hashes,
                   changes: session.changes,
+                  preflight,
                   afterHashes: after?.hashes,
                   ...result,
                 })
@@ -421,7 +444,32 @@ export function MasterDataReview({
             >
               Download draft and findings
             </button>
+            {!session.sample && session.changes.length > 0 && !edit && (
+              <section className="rounded-lg border border-slate-600 p-4">
+                <h3 className="font-semibold">
+                  Recheck the source before independent review
+                </h3>
+                <p>
+                  Select a fresh export with the same files and ordering. This
+                  check compares file bytes. It cannot verify the export time or
+                  SAP connection.
+                </p>
+                {chooser("Check current CSVs against baseline", "preflight")}
+                {preflight && (
+                  <p role="status">
+                    {preflight.different.length
+                      ? "Review on hold. Changed or missing files · " +
+                        preflight.different.join(", ") +
+                        ". Investigate and start a new draft if the source changed."
+                      : "Selected files match the original bytes."}{" "}
+                    Checked {preflight.checkedAt}
+                  </p>
+                )}
+              </section>
+            )}
             {!session.sample &&
+              preflight &&
+              preflight.different.length === 0 &&
               session.changes.length > 0 &&
               Handoff &&
               !edit && (
@@ -444,21 +492,56 @@ export function MasterDataReview({
                 {chooser("Compare a later set of CSVs", "after")}
               </>
             )}
-            {result.comparison && (
+            {result.comparison && result.summary && (
               <div>
-                <h3>Later extract · {result.comparison.length} comparisons</h3>
+                <h3 className="text-lg font-semibold">
+                  Later extract · {result.summary.result}
+                </h3>
+                <p>
+                  {result.summary.matched} of {result.summary.requested}{" "}
+                  requested fields match · {result.summary.unchanged} unchanged
+                  · {result.summary.conflicts} conflicting ·{" "}
+                  {result.summary.unverified} unverified
+                </p>
+                <p>
+                  {result.summary.unexpected} unexpected field changes ·{" "}
+                  {result.summary.added} added rows · {result.summary.missing}{" "}
+                  missing rows · {result.summary.ambiguousRows} rows with
+                  unresolved keys
+                </p>
+                <p>
+                  {result.summary.flaggedRows} rows still have warnings,
+                  including {result.summary.newFlags} new warnings. Comparison
+                  covers mapped fields after whitespace trimming.
+                </p>
                 <p>
                   Matching values do not establish approval or SAP execution.
                   Full evidence is in the download. Showing up to 50 exceptions
                   and draft checks.
                 </p>
                 {result.comparison
-                  .filter((c) => c.match || c.status !== "No flags")
+                  .filter(
+                    (c) =>
+                      c.match || c.status !== "No flags" || c.deltas.length,
+                  )
+                  .sort(
+                    (a, b) =>
+                      Number(b.deltas.some((d) => d.outcome !== "Matched")) -
+                      Number(a.deltas.some((d) => d.outcome !== "Matched")),
+                  )
                   .slice(0, 50)
                   .map((c, i) => (
                     <p key={i}>
                       {(c.old ?? c.now)?.row.site} / {c.kind} / {c.id} ·{" "}
                       {c.status} <b>{c.match}</b> {c.now?.flags.join(" · ")}
+                      {c.deltas.map((d) => (
+                        <span key={d.field} className="block break-all">
+                          {d.field} · {d.outcome} · Before{" "}
+                          {JSON.stringify(d.before)} · Expected{" "}
+                          {JSON.stringify(d.expected)} · Observed{" "}
+                          {JSON.stringify(d.observed)}
+                        </span>
+                      ))}
                     </p>
                   ))}
               </div>

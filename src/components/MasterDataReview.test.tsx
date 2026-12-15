@@ -21,6 +21,41 @@ it("stages a correction and checks a separate extract without applying it", () =
   ).toBeNull();
   fireEvent.click(screen.getByText("Compare original sample"));
   expect(screen.getByText("Differs from draft")).toBeTruthy();
+  expect(
+    screen.getByText(/0 of 1 requested fields match · 1 unchanged/),
+  ).toBeTruthy();
+  expect(screen.getByText(/quantity · Unchanged/)).toBeTruthy();
   fireEvent.click(screen.getByText("Clear review"));
   expect(screen.queryByText("A / bom / 10")).toBeNull();
+});
+it("shows assignment only after rechecking source bytes and removes it when the extract changes", async () => {
+  render(<MasterDataReview handoff={() => <p>Assignment controls</p>} />);
+  function load(label: string, hash: string) {
+    const bytes = new TextEncoder().encode(
+      "site,id,name,parent\nA,01," + hash + ",",
+    );
+    const file = {
+      name: "accounts.csv",
+      size: bytes.length,
+      arrayBuffer: async () => bytes.buffer,
+    };
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { files: [file] },
+    });
+  }
+  load("Choose baseline CSVs", "Before");
+  fireEvent.click(await screen.findByText("Review"));
+  fireEvent.change(screen.getByLabelText("Proposed value"), {
+    target: { value: "Corrected" },
+  });
+  fireEvent.change(screen.getByLabelText("Evidence reference"), {
+    target: { value: "Chart" },
+  });
+  fireEvent.click(screen.getByText("Stage correction"));
+  expect(screen.queryByText("Assignment controls")).toBeNull();
+  load("Check current CSVs against baseline", "Before");
+  expect(await screen.findByText("Assignment controls")).toBeTruthy();
+  load("Check current CSVs against baseline", "Changed");
+  expect(await screen.findByText(/Review on hold/)).toBeTruthy();
+  expect(screen.queryByText("Assignment controls")).toBeNull();
 });
