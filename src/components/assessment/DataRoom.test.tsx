@@ -209,6 +209,24 @@ it("resolves a finding citation by source identity, including retired sources", 
   expect(target.queryByText(SOURCE.file_name)).toBeNull();
 });
 
+it("shows exact duplicate IDs and clears them when the citation changes", async () => {
+  const text = 'Work Order ID,asset_id,short_text,private_note\nWO-201,T-04,"Leak, left",hidden\nWO-2010,T-05,Other,hidden\nWO-201,T-07,Check,hidden';
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  const view = renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText(/2 records share this ID/)).toBeInTheDocument();
+  expect(screen.getByText("Leak, left")).toBeInTheDocument();
+  expect(screen.getByText("Data record 3")).toBeInTheDocument();
+  expect(screen.queryByText("T-05")).toBeNull();
+  expect(screen.queryAllByText("hidden")).toHaveLength(0);
+  view.rerender(<DataRoom assessmentId={ASSESSMENT} organizationId={ORG}
+    citation={{ data_source_id: SOURCE.id, record_reference: "WO-20" }} />);
+  expect(screen.queryByText("Leak, left")).toBeNull();
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  fireEvent.click(screen.getByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText(/No exact ID match/)).toBeInTheDocument();
+});
+
 it("downloads the original bytes using the cited filename", async () => {
   const file = new Blob(["order_id\nWO-201"], { type: "text/csv" });
   storageDownload.mockResolvedValueOnce({ data: file, error: null });

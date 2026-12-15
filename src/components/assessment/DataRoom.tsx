@@ -34,6 +34,7 @@ import {
   type Readiness,
   answerClarification,
   downloadCitedExport,
+  findCitedRecords,
   loadCanonicalAssets,
   loadDataRoom,
   openClarification,
@@ -654,6 +655,62 @@ function AliasMap({
   );
 }
 
+function CitedRecords({
+  source, reference, organizationId, assessmentId,
+}: Pick<DataRoomProps, "organizationId" | "assessmentId"> & {
+  source: DataRoomSource;
+  reference: string;
+}) {
+  const [result, setResult] = useState<ReturnType<typeof findCitedRecords> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const category = source.category;
+  if (category !== "work_orders" && category !== "pm_plans") return null;
+
+  async function lookup(category: "work_orders" | "pm_plans") {
+    setLoading(true);
+    setError("");
+    try {
+      const file = await downloadCitedExport(source, organizationId, assessmentId);
+      setResult(findCitedRecords(await file.text(), category, reference));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not read the cited record.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 text-sm text-slate-200" data-clarity-mask="true">
+      <button type="button" className="text-teal-200 underline" disabled={loading}
+        onClick={() => result ? setResult(null) : void lookup(category)}>
+        {loading ? "Searching…" : result ? "Hide records" : "Find exact ID in cited file"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <div aria-live="polite">
+          {result.count === 0 && <p>No exact ID match. Check the reference against the original export.</p>}
+          {result.count > 1 && <p className="text-amber-200">{result.count} records share this ID. Check each before relying on the citation.</p>}
+          {result.count > 10 && <p>Showing the first 10. Download the export to review all matches.</p>}
+          {result.matches.map(({ row, values }) => (
+            <div key={row} className="mt-3 border-t border-white/15 pt-2">
+              <p>Data record {row}</p>
+              <dl className="grid grid-cols-2 gap-1">
+                {values.map(({ name, value }) => (
+                  <div key={name} className="break-words">
+                    <dt className="text-slate-400">{name.replace(/_/g, " ")}</dt>
+                    <dd>{value || "Empty"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DataRoom({
   citation,
   assessmentId,
@@ -819,6 +876,15 @@ export function DataRoom({
                 <p className="mt-1 text-sm text-slate-300">
                   Record reference: {citation.record_reference}
                 </p>
+              )}
+              {citation.record_reference?.trim() && !citedSource.deleted_at && citedSource.raw_retained && (
+                <CitedRecords
+                  key={JSON.stringify([organizationId, assessmentId, citedSource.id, citation.record_reference, citedSource.content_sha256])}
+                  source={citedSource}
+                  reference={citation.record_reference}
+                  organizationId={organizationId}
+                  assessmentId={assessmentId}
+                />
               )}
             </>
           ) : (

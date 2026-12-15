@@ -189,6 +189,43 @@ function normaliseHeader(header: string): string {
     .replace(/[\s-]+/g, "_");
 }
 
+export function findCitedRecords(
+  text: string,
+  category: "work_orders" | "pm_plans",
+  reference: string,
+) {
+  const grid = parseCSV(text);
+  const headers = (grid[0] ?? []).map(normaliseHeader);
+  const fields = REQUIRED_FIELDS[category];
+  const id = fields[0];
+  const target = reference.trim();
+  if (!target || !headers.includes(id))
+    throw new Error(`An exact ${id} and a matching identifier column are required.`);
+  const columns = headers.flatMap((name, index) => {
+    if (!fields.includes(name)) return [];
+    if (headers.indexOf(name) !== index)
+      throw new Error(`Multiple columns match ${name}. Check the original export.`);
+    return [{ name, index }];
+  });
+  const idIndex = headers.indexOf(id);
+  const matches = [];
+  let count = 0;
+  for (let row = 1; row < grid.length; row++) {
+    const cells = grid[row];
+    if (cells[idIndex]?.trim() !== target) continue;
+    if (cells.length !== headers.length)
+      throw new Error("A matching record has misaligned fields. Check the original export.");
+    count++;
+    if (count <= 10) {
+      matches.push({
+        row,
+        values: columns.map(({ name, index }) => ({ name, value: cells[index] })),
+      });
+    }
+  }
+  return { count, matches };
+}
+
 const DATE_LIKE = /^(\d{4})-(\d{2})-(\d{2})/;
 
 function toISODate(value: string): string | null {
