@@ -384,3 +384,27 @@ export function recordDataStewardDisposition(input: {
     p_evidence_reference: input.evidenceReference ?? null,
   });
 }
+
+export interface DraftReceipt {
+  status: "pending" | "accepted" | "rejected";
+  reviewer: string;
+  sha256: string;
+  dueDate: string;
+  note?: string | null;
+  assignmentNote?: string;
+}
+export function reviewMasterDraft(
+  assessment: string,
+  action: "assign" | "accept" | "reject" | "check",
+  sha256: string,
+  reviewer: string | null,
+  note: string,
+) {
+  return governedRpc<DraftReceipt>("review_master_draft", {
+    p_assessment_id: assessment,
+    p_action: action,
+    p_sha256: sha256,
+    p_reviewer: reviewer,
+    p_note: note,
+  });
+}
