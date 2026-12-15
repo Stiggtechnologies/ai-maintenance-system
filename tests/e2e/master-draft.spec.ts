@@ -61,11 +61,16 @@ test("authenticated author and independent reviewer check exact master draft acr
   try {
     const reviewer = await open(a, true);
     const key = "draft_" + randomUUID().replaceAll("-", "").slice(0, 12);
-    await a
-      .locator("summary")
-      .filter({ hasText: "Data-domain ownership" })
-      .click();
-    await a.getByPlaceholder("domain key").fill(key);
+    const keyInput = a.getByPlaceholder("domain key", { exact: true });
+    await expect(keyInput).toBeAttached();
+    if (!(await keyInput.isVisible())) {
+      await a
+        .locator("summary")
+        .filter({ hasText: "Data-domain ownership" })
+        .click();
+    }
+    await expect(keyInput).toBeEditable();
+    await keyInput.fill(key);
     await a.getByPlaceholder("domain label").fill(key);
     await a
       .getByPlaceholder("domain scope and definition")
@@ -90,7 +95,11 @@ test("authenticated author and independent reviewer check exact master draft acr
     expect(receipt.mayChangeMasterData).toBe(false);
     expect(receipt.assessmentId).toBeTruthy();
     const id = receipt.assessmentId;
-    await button(a, "Review").first().click();
+    await a
+      .getByRole("row")
+      .filter({ hasText: "HQ / accounts / 0001" })
+      .getByRole("button", { name: "Review", exact: true })
+      .click();
     await a.getByLabel("Proposed value").fill("Plant overhead");
     await a
       .getByLabel("Evidence reference")
