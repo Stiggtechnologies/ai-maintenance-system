@@ -32,7 +32,7 @@ insert into auth.users select md5(i::text)::uuid from generate_series(1,6) i;
 insert into user_profiles select md5(i::text)::uuid, md5(case when i=4 then 'other' else 'org' end)::uuid,
 case when i=3 then 'technician' else 'maintenance_manager' end from generate_series(1,6) i;
 insert into data_domains values (1,md5('org')::uuid,1);
-insert into agent_runs select md5(i::text)::uuid from generate_series(1,4) i;
+insert into agent_runs select md5(i::text)::uuid from generate_series(1,5) i;
 select set_config('app.data_steward_record_write','granted',false);
 insert into data_steward_assessments(organization_id,id,agent_run_id,data_domain_id,source_snapshot,facts,findings,limitations,created_by)
 select md5('org')::uuid,id,id,1,'{}','{}','[]','[]',md5('1')::uuid from agent_runs;
@@ -93,3 +93,6 @@ end $$;
 SQL
 } | psql -X -q -v ON_ERROR_STOP=1 -h "$temp" -U postgres -d postgres
 echo 'Master draft review checks passed'
+if [[ "${1:-}" = --browser ]]; then
+  node scripts/master-draft-browser.mjs "$temp"
+fi

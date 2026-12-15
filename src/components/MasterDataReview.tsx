@@ -240,6 +240,21 @@ export function MasterDataReview({
       comparison,
     };
   }, [data, session, after]);
+  const proposals = useMemo(() => {
+    if (!session?.changes.length || !result) return [];
+    const original = new Map(
+      result.baseline
+        .filter((r) => r.unique)
+        .map((r) => [JSON.stringify([r.row.site, r.kind, r.id]), r]),
+    );
+    return session.changes.map((change) => {
+      const source = original.get(
+        JSON.stringify([change.site, change.kind, change.id]),
+      );
+      if (!source) throw Error("Missing original for staged edit");
+      return { change, line: source.line, before: source.row[change.field] };
+    });
+  }, [result, session]);
   function reset(next?: Session) {
     nonce.current++;
     setRevision((v) => v + 1);
@@ -564,18 +579,59 @@ export function MasterDataReview({
             <h3 className="font-semibold">
               Proposed changes · {session.changes.length}
             </h3>
-            {session.changes.map((c, i) => (
-              <p key={i}>
-                {c.site} / {c.kind} / {c.id} · {c.field} →{" "}
-                {c.value || "(clear)"} · {c.basis}{" "}
-                <button
-                  className={control}
-                  onClick={() => update(session.changes.filter((x) => x !== c))}
+            {proposals.length > 0 && (
+              <div className="max-h-96 overflow-auto">
+                <table
+                  aria-label="Staged field changes"
+                  className="w-full text-left"
                 >
-                  Remove
-                </button>
-              </p>
-            ))}
+                  <thead className="sticky top-0 bg-slate-900">
+                    <tr>
+                      <th>Source record</th>
+                      <th>Field</th>
+                      <th>Original</th>
+                      <th>Proposed</th>
+                      <th>Evidence reference</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {proposals.map(({ change: c, line, before }, i) => (
+                      <tr
+                        className="border-t border-slate-700 align-top"
+                        key={i}
+                      >
+                        <td className="break-all py-2">
+                          {c.site} / {c.kind} / {c.id}
+                          <br />
+                          Data row {line}
+                        </td>
+                        <td>{c.field}</td>
+                        <td className="whitespace-pre-wrap break-all">
+                          {before || <em>Blank</em>}
+                        </td>
+                        <td className="whitespace-pre-wrap break-all text-teal-200">
+                          {c.value.trim() || <strong>Clear field</strong>}
+                        </td>
+                        <td className="whitespace-pre-wrap break-all">
+                          {c.basis}
+                        </td>
+                        <td>
+                          <button
+                            className={control}
+                            onClick={() =>
+                              update(session.changes.filter((x) => x !== c))
+                            }
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <p>
               Editing the draft clears the comparison. Downloads include source
               records and evidence. Keep them in approved storage. Restored
