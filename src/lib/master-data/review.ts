@@ -44,7 +44,7 @@ export const example: Record<Kind, string> = {
     header("plans") +
     "\nA,P1,0001,T1,0,run_hours\nA,P2,0001,T1,20,run_hours\nA,P3,0002,T9,1,calendar_days",
 };
-function checkQuotes(text: string) {
+export function checkQuotes(text: string) {
   let state: "begin" | "text" | "inside" | "end" = "begin";
   for (const c of text) {
     if (state === "inside") {

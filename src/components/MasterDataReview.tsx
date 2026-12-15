@@ -1,3 +1,5 @@
+import { journalHeader, recoveryDraft } from "../lib/master-data/recovery";
+import { masterDraftDigest } from "../lib/master-data/digest";
 import { compareSources, summarize } from "../lib/master-data/reconciliation";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -39,14 +41,166 @@ async function loadFiles(files: File[]): Promise<Source> {
   read(result.files, true);
   return result;
 }
-function download(payload: unknown) {
+function download(payload: unknown, name = "master-data-draft.json") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(payload)], { type: "application/json" }),
   );
-  a.download = "master-data-draft.json";
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function RecoveryReview({
+  session,
+  after,
+}: {
+  session: Session;
+  after: Source;
+}) {
+  const [current, setCurrent] = useState<File[]>([]);
+  const [journal, setJournal] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [plan, setPlan] = useState<{
+    changes: Draft[];
+    hashes: Files;
+    originalDigest: string;
+    journalHash: string;
+  }>();
+  async function prepare() {
+    if (!journal || !current.length || busy) return;
+    setPlan(undefined);
+    setBusy(true);
+    setError("");
+    try {
+      if (journal.size > 5000000)
+        throw Error("Use a change document CSV up to 5 MB");
+      const fresh = await loadFiles(current);
+      const different = compareSources(after.hashes, fresh.hashes);
+      if (different.length)
+        throw Error(
+          "Recovery on hold. The current export differs from the recorded result for " +
+            different.join(", ") +
+            ".",
+        );
+      const journalHash = await sha256File(journal);
+      if (!journalHash)
+        throw Error("Could not fingerprint the change documents");
+      const originalDigest = await masterDraftDigest(
+        session.source.hashes,
+        session.changes,
+      );
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        await journal.arrayBuffer(),
+      );
+      const changes = recoveryDraft(
+        read(session.source.files, true),
+        session.changes,
+        read(after.files, true),
+        read(fresh.files, true),
+        text,
+        originalDigest,
+      );
+      setPlan({ changes, hashes: fresh.hashes, originalDigest, journalHash });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to prepare recovery");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="my-4 space-y-3 rounded-lg border border-amber-400/40 p-4">
+      <summary className="cursor-pointer font-semibold text-amber-200">
+        Prepare a separate recovery draft
+      </summary>
+      <p>
+        Use the comparison above as the recorded batch result. Select a fresh
+        export in the same order and a mapped change document CSV for one batch.
+        Include one row per completed field using this header.
+      </p>
+      <code className="break-all">{journalHeader}</code>
+      <p>
+        Only matching changes can be proposed for reversal. Verify source
+        authenticity, document references, timing and downstream effects
+        independently. The browser cannot confirm who changed SAP.
+      </p>
+      <fieldset disabled={busy} className="grid gap-3">
+        <label>
+          Current recovery CSVs
+          <input
+            type="file"
+            multiple
+            accept=".csv"
+            className="block"
+            onChange={(e) => {
+              setCurrent(Array.from(e.target.files ?? []));
+              setError("");
+              setPlan(undefined);
+            }}
+          />
+        </label>
+        <label>
+          Change document CSV
+          <input
+            type="file"
+            accept=".csv"
+            className="block"
+            onChange={(e) => {
+              setJournal(e.target.files?.[0]);
+              setError("");
+              setPlan(undefined);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className={control}
+          disabled={!current.length || !journal}
+          onClick={prepare}
+        >
+          Check recovery evidence
+        </button>
+      </fieldset>
+      {error && (
+        <p role="alert" className="text-amber-300">
+          {error}
+        </p>
+      )}
+      {plan && (
+        <>
+          <p role="status">
+            {plan.changes.length} proposed reversals · Independent review
+            required
+          </p>
+          <div className="max-h-72 overflow-auto">
+            {plan.changes.map((c, i) => (
+              <p key={i} className="break-all">
+                {c.site} / {c.kind} / {c.id} · Restore {c.field} to{" "}
+                {JSON.stringify(c.value)} · {c.basis}
+              </p>
+            ))}
+          </div>
+          <p>
+            Save the original findings first. Start a new review with the
+            current recovery CSVs, restore this new draft and obtain a separate
+            review. No previous decision carries over.
+          </p>
+          <button
+            className={action}
+            type="button"
+            onClick={() =>
+              download(
+                { version: 1, draft: true, sample: false, ...plan },
+                "master-data-recovery-draft.json",
+              )
+            }
+          >
+            Download recovery draft
+          </button>
+        </>
+      )}
+    </details>
+  );
 }
 export function MasterDataReview({
   handoff: Handoff,
@@ -519,6 +673,12 @@ export function MasterDataReview({
                   Full evidence is in the download. Showing up to 50 exceptions
                   and draft checks.
                 </p>
+                {!session.sample &&
+                  after &&
+                  !edit &&
+                  result.summary.matched > 0 && (
+                    <RecoveryReview session={session} after={after} />
+                  )}
                 {result.comparison
                   .filter(
                     (c) =>
