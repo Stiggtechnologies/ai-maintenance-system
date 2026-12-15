@@ -227,6 +227,20 @@ it("shows exact duplicate IDs and clears them when the citation changes", async 
   expect(await screen.findByText(/No exact ID match/)).toBeInTheDocument();
 });
 
+it("looks up one ID from a saved range without rewriting the citation", async () => {
+  const text = "work_order_id,asset_id\nWO-201,T-04\nWO-205,T-07";
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201 through WO-205" } });
+  const input = await screen.findByLabelText("Work order ID");
+  fireEvent.change(input, { target: { value: "WO-205" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText("T-07")).toBeInTheDocument();
+  expect(screen.getByText("Record reference: WO-201 through WO-205")).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: " " } });
+  expect(screen.queryByText("T-07")).toBeNull();
+  expect(screen.getByRole("button", { name: "Find exact ID in cited file" })).toBeDisabled();
+});
+
 it("downloads the original bytes using the cited filename", async () => {
   const file = new Blob(["order_id\nWO-201"], { type: "text/csv" });
   storageDownload.mockResolvedValueOnce({ data: file, error: null });

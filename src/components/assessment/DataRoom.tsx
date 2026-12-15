@@ -661,6 +661,7 @@ function CitedRecords({
   source: DataRoomSource;
   reference: string;
 }) {
+  const [searchId, setSearchId] = useState(reference);
   const [result, setResult] = useState<ReturnType<typeof findCitedRecords> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -672,7 +673,7 @@ function CitedRecords({
     setError("");
     try {
       const file = await downloadCitedExport(source, organizationId, assessmentId);
-      setResult(findCitedRecords(await file.text(), category, reference));
+      setResult(findCitedRecords(await file.text(), category, searchId));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not read the cited record.");
     } finally {
@@ -682,13 +683,29 @@ function CitedRecords({
 
   return (
     <div className="mt-3 text-sm text-slate-200" data-clarity-mask="true">
-      <button type="button" className="text-teal-200 underline" disabled={loading}
+      <label className="mb-2 block">
+        {category === "work_orders" ? "Work order ID" : "Maintenance plan ID"}
+        <input
+          className="mt-1 block w-full max-w-sm rounded border border-white/20 bg-slate-900 px-3 py-2"
+          value={searchId}
+          disabled={loading}
+          onChange={(event) => {
+            setSearchId(event.target.value);
+            setResult(null);
+            setError("");
+          }}
+        />
+      </label>
+      <button type="button" className="text-teal-200 underline" disabled={loading || !searchId.trim()}
         onClick={() => result ? setResult(null) : void lookup(category)}>
         {loading ? "Searching…" : result ? "Hide records" : "Find exact ID in cited file"}
       </button>
       {error && <p role="alert">{error}</p>}
       {result && (
         <div aria-live="polite">
+          {searchId.trim() !== reference.trim() && (
+            <p>Searching the file for {searchId.trim()}. The saved reference is unchanged.</p>
+          )}
           {result.count === 0 && <p>No exact ID match. Check the reference against the original export.</p>}
           {result.count > 1 && <p className="text-amber-200">{result.count} records share this ID. Check each before relying on the citation.</p>}
           {result.count > 10 && <p>Showing the first 10. Download the export to review all matches.</p>}
@@ -877,11 +894,11 @@ export function DataRoom({
                   Record reference: {citation.record_reference}
                 </p>
               )}
-              {citation.record_reference?.trim() && !citedSource.deleted_at && citedSource.raw_retained && (
+              {!citedSource.deleted_at && citedSource.raw_retained && (
                 <CitedRecords
                   key={JSON.stringify([organizationId, assessmentId, citedSource.id, citation.record_reference, citedSource.content_sha256])}
                   source={citedSource}
-                  reference={citation.record_reference}
+                  reference={citation.record_reference ?? ""}
                   organizationId={organizationId}
                   assessmentId={assessmentId}
                 />
