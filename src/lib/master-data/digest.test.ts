@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { it, expect } from "vitest";
-import { masterDraftDigest } from "./digest";
+import { masterDraftDigest as digest } from "./digest";
 import type { Draft } from "./review";
+const masterDraftDigest = (h: Parameters<typeof digest>[0], c: Draft[]) =>
+  digest(h, c, "synthetic");
 it("binds raw inputs and every correction field to the review, independent of object key order", async () => {
   const files = { materials: "a".repeat(64), equipment: "b".repeat(64) };
   const change: Draft = {

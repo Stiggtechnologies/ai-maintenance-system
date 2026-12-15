@@ -1,3 +1,10 @@
+import {
+  mapExports,
+  suggestSource,
+  sourceKey,
+  sourceTypes,
+  type Profile,
+} from "../lib/master-data/source";
 import { journalHeader, recoveryDraft } from "../lib/master-data/recovery";
 import { masterDraftDigest } from "../lib/master-data/digest";
 import { compareSources, summarize } from "../lib/master-data/reconciliation";
@@ -19,7 +26,12 @@ import { sha256File } from "../lib/sync/attachments";
 
 type Mode = "source" | "after" | "restore" | "preflight";
 type Source = { files: Files; hashes: Files };
-type Session = { source: Source; changes: Draft[]; sample: boolean };
+type Session = {
+  profile: Profile;
+  source: Source;
+  changes: Draft[];
+  sample: boolean;
+};
 const control =
   "rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-40";
 const action =
@@ -38,7 +50,7 @@ async function loadFiles(files: File[]): Promise<Source> {
       await f.arrayBuffer(),
     );
   }
-  read(result.files, true);
+
   return result;
 }
 function download(payload: unknown, name = "master-data-draft.json") {
@@ -76,6 +88,7 @@ function RecoveryReview({
       if (journal.size > 5000000)
         throw Error("Use a change document CSV up to 5 MB");
       const fresh = await loadFiles(current);
+      fresh.files = mapExports(fresh.files, session.profile);
       const different = compareSources(after.hashes, fresh.hashes);
       if (different.length)
         throw Error(
@@ -89,6 +102,7 @@ function RecoveryReview({
       const originalDigest = await masterDraftDigest(
         session.source.hashes,
         session.changes,
+        sourceKey(session.profile),
       );
       const text = new TextDecoder("utf-8", { fatal: true }).decode(
         await journal.arrayBuffer(),
@@ -190,7 +204,13 @@ function RecoveryReview({
             type="button"
             onClick={() =>
               download(
-                { version: 1, draft: true, sample: false, ...plan },
+                {
+                  version: 2,
+                  profile: session.profile,
+                  draft: true,
+                  sample: false,
+                  ...plan,
+                },
                 "master-data-recovery-draft.json",
               )
             }
@@ -205,8 +225,36 @@ function RecoveryReview({
 export function MasterDataReview({
   handoff: Handoff,
 }: {
-  handoff?: import("react").ComponentType<{ hashes: Files; changes: Draft[] }>;
+  handoff?: import("react").ComponentType<{
+    source: string;
+    hashes: Files;
+    changes: Draft[];
+  }>;
 } = {}) {
+  const [pending, setPending] = useState<{
+    source: Source;
+    options: Profile["columns"];
+  }>();
+  const [profile, setProfile] = useState<Profile>({
+    system: "generic_cmms",
+    instance: "",
+    columns: {},
+  });
+  function start() {
+    if (!pending) return;
+    try {
+      const files = mapExports(pending.source.files, profile);
+      read(files, true);
+      reset({
+        source: { files, hashes: pending.source.hashes },
+        profile,
+        changes: [],
+        sample: false,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Check the mapping");
+    }
+  }
   const [revision, setRevision] = useState(0);
   const [session, setSession] = useState<Session>();
   const [preflight, setPreflight] = useState<{
@@ -259,6 +307,7 @@ export function MasterDataReview({
     nonce.current++;
     setRevision((v) => v + 1);
     setSession(next);
+    setPending(undefined);
     setPreflight(undefined);
     setAfter(undefined);
     setEdit(undefined);
@@ -283,14 +332,18 @@ export function MasterDataReview({
           throw Error("Load the original CSVs before restoring changes");
         const log = JSON.parse(await files[0].text());
         if (
-          log.version !== 1 ||
+          log.version !== 2 ||
+          !log.profile ||
+          sourceKey(log.profile) !== sourceKey(session.profile) ||
           !Array.isArray(log.changes) ||
           log.changes.length > 50000 ||
           !log.hashes ||
           kinds.some((k) => log.hashes[k] !== session.source.hashes[k]) ||
           session.sample
         )
-          throw Error("Choose a draft from these exact source files");
+          throw Error(
+            "Choose a draft from these exact source files, system, installation and mapping",
+          );
         const changes: Draft[] = log.changes.map((c: Draft) => {
           const { site, kind, id, field, value, basis } = c;
           if (
@@ -307,14 +360,18 @@ export function MasterDataReview({
       }
       const source = await loadFiles(files);
       if (token !== nonce.current) return;
-      if (mode === "source") reset({ source, changes: [], sample: false });
-      else if (mode === "preflight" && session) {
+      if (mode === "source") {
+        const { columns, options } = suggestSource(source.files);
+        setPending({ source, options });
+        setProfile((p) => ({ ...p, columns }));
+      } else if (mode === "preflight" && session) {
         setPreflight({
           hashes: source.hashes,
           different: compareSources(session.source.hashes, source.hashes),
           checkedAt: new Date().toISOString(),
         });
       } else if (data && session) {
+        source.files = mapExports(source.files, session.profile);
         reconcile(data, read(source.files, true), session.changes);
         setAfter(source);
       }
@@ -398,6 +455,11 @@ export function MasterDataReview({
               onClick={() =>
                 reset({
                   source: { files: example, hashes: {} },
+                  profile: {
+                    system: "other",
+                    instance: "SAMPLE",
+                    columns: suggestSource(example).columns,
+                  },
                   changes: [],
                   sample: true,
                 })
@@ -405,7 +467,87 @@ export function MasterDataReview({
             >
               Explore sample
             </button>
+            <p>
+              Use exports from SAP, Maximo or another CMMS, EAM, EMS or ERP.
+              Name each CSV by record type below and map its column headings.
+              This workflow reads files only.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <label>
+                Source system
+                <select
+                  className={control}
+                  value={profile.system}
+                  onChange={(e) =>
+                    setProfile({ ...profile, system: e.target.value })
+                  }
+                >
+                  {Object.entries(sourceTypes).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Installation code
+                <input
+                  className={control}
+                  placeholder="e.g. PLANT-QA"
+                  value={profile.instance}
+                  onChange={(e) =>
+                    setProfile({ ...profile, instance: e.target.value })
+                  }
+                />
+              </label>
+            </div>
             {chooser("Choose baseline CSVs", "source")}
+            {pending && (
+              <section className="space-y-3">
+                <p>
+                  Select the column for each field. Include only the columns in
+                  scope. Preserve IDs and use a unique installation code without
+                  credentials or customer names.
+                </p>
+                {kinds
+                  .filter((k) => pending.options[k])
+                  .map((k) => (
+                    <fieldset key={k} className="flex flex-wrap gap-2">
+                      <legend>{k}.csv</legend>
+                      {header(k)
+                        .split(",")
+                        .map((field, i) => (
+                          <label key={field}>
+                            {field}
+                            <select
+                              aria-label={k + " " + field}
+                              className={control}
+                              value={profile.columns[k]?.[i]}
+                              onChange={(e) => {
+                                const next = [...profile.columns[k]!];
+                                next[i] = e.target.value;
+                                setProfile({
+                                  ...profile,
+                                  columns: { ...profile.columns, [k]: next },
+                                });
+                              }}
+                            >
+                              <option value="">Choose column</option>
+                              {pending.options[k]?.map((o) => (
+                                <option key={o} value={o}>
+                                  {o}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                    </fieldset>
+                  ))}
+                <button className={action} onClick={start}>
+                  Use mapped files
+                </button>
+              </section>
+            )}
           </>
         )}
         {error && (
@@ -415,6 +557,26 @@ export function MasterDataReview({
         )}
         {session && result && (
           <>
+            <details>
+              <summary className="cursor-pointer text-teal-200">
+                {
+                  sourceTypes[
+                    session.profile.system as keyof typeof sourceTypes
+                  ]
+                }{" "}
+                · {session.profile.instance} · Source mapping
+              </summary>
+              {kinds
+                .filter((k) => session.profile.columns[k])
+                .map((k) => (
+                  <p key={k}>
+                    {k} ·{" "}
+                    {session.profile.columns[k]
+                      ?.map((v, i) => v + " → " + header(k).split(",")[i])
+                      .join(" · ")}
+                  </p>
+                ))}
+            </details>
             <div className="flex flex-wrap items-center gap-3">
               <strong>
                 {session.sample ? "Synthetic sample" : "Local extracts"} ·{" "}
@@ -641,7 +803,8 @@ export function MasterDataReview({
               className={action}
               onClick={() =>
                 download({
-                  version: 1,
+                  version: 2,
+                  profile: session.profile,
                   draft: true,
                   sample: session.sample,
                   hashes: session.source.hashes,
@@ -685,6 +848,7 @@ export function MasterDataReview({
               !edit && (
                 <Handoff
                   key={revision}
+                  source={sourceKey(session.profile)}
                   hashes={session.source.hashes}
                   changes={session.changes}
                 />

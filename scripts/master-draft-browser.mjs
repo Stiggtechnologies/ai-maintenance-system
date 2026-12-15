@@ -121,7 +121,9 @@ async function open(actor) {
   );
   await p.goto(pathToFileURL(file).href);
   await p.locator("summary").first().click();
+  await p.getByLabel("Installation code").fill("TEST-01");
   await p.getByLabel("Choose baseline CSVs").setInputFiles(source);
+  await p.getByText("Use mapped files", { exact: true }).click();
   await p.getByText("HQ / accounts / 0001").waitFor();
   return p;
 }
@@ -155,13 +157,11 @@ try {
   const edited = JSON.parse(readFileSync(path, "utf8"));
   edited.changes[0].value = "Tampered name";
   const b = await open(reviewer);
-  await b
-    .getByLabel("Restore corrections")
-    .setInputFiles({
-      name: "altered.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(edited)),
-    });
+  await b.getByLabel("Restore corrections").setInputFiles({
+    name: "altered.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(edited)),
+  });
   const proposal = b.getByRole("table", { name: "Staged field changes" });
   await proposal.getByText("Tampered name", { exact: true }).waitFor();
   await preflight(b);

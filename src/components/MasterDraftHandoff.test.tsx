@@ -47,6 +47,7 @@ async function open(user: string) {
   actor = user;
   render(
     <MasterDraftHandoff
+      source="synthetic"
       hashes={{ equipment: "a".repeat(64) }}
       changes={[change]}
     />,

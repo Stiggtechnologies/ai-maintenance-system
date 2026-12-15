@@ -2,11 +2,16 @@ import { kinds, type Draft, type Files } from "./review";
 
 // Hash ordered tuples so a restored JSON document's property order is irrelevant.
 // The fingerprint intentionally excludes comparison results and UI presentation.
-export async function masterDraftDigest(hashes: Files, changes: Draft[]) {
+export async function masterDraftDigest(
+  hashes: Files,
+  changes: Draft[],
+  source: string,
+) {
   const sources = kinds
     .filter((k) => hashes[k] !== undefined)
     .map((k) => [k, hashes[k]]);
   if (
+    !source ||
     !changes.length ||
     !sources.length ||
     sources.some(([, h]) => !h || !/^[a-f0-9]{64}$/.test(h)) ||
@@ -14,7 +19,8 @@ export async function masterDraftDigest(hashes: Files, changes: Draft[]) {
   )
     throw Error("Verified source files and scoped edits required");
   const payload = JSON.stringify([
-    "syncai-master-review-v1",
+    "syncai-master-review-v2",
+    source,
     sources,
     changes.map((c) => [c.site, c.kind, c.id, c.field, c.value, c.basis]),
   ]);

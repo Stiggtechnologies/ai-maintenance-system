@@ -43,7 +43,11 @@ it("shows assignment only after rechecking source bytes and removes it when the 
       target: { files: [file] },
     });
   }
+  fireEvent.change(screen.getByLabelText("Installation code"), {
+    target: { value: "TEST-01" },
+  });
   load("Choose baseline CSVs", "Before");
+  fireEvent.click(await screen.findByText("Use mapped files"));
   fireEvent.click(await screen.findByText("Review"));
   fireEvent.change(screen.getByLabelText("Proposed value"), {
     target: { value: "Corrected" },

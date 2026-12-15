@@ -34,11 +34,10 @@ async function open(p: Page, author: boolean) {
     (r: { email: string }) => r.email === "demo@syncai.ca",
   );
   expect(reviewer?.id).toBeTruthy();
-  await p
-    .locator("summary")
-    .filter({ hasText: "Master data review" })
-    .click();
+  await p.locator("summary").filter({ hasText: "Master data review" }).click();
+  await p.getByLabel("Installation code").fill("TEST-01");
   await p.getByLabel("Choose baseline CSVs").setInputFiles(source);
+  await p.getByText("Use mapped files", { exact: true }).click();
   await expect(
     p.getByText("HQ / accounts / 0001", { exact: true }),
   ).toBeVisible();

@@ -12,9 +12,11 @@ import { useAuth } from "./AuthProvider";
 const control =
   "rounded border border-slate-600 bg-slate-900 px-3 py-2 text-white disabled:opacity-40";
 export function MasterDraftHandoff({
+  source,
   hashes,
   changes,
 }: {
+  source: string;
   hashes: Files;
   changes: Draft[];
 }) {
@@ -38,7 +40,7 @@ export function MasterDraftHandoff({
     setFailure("");
     setReceipt(undefined);
     try {
-      const hash = await masterDraftDigest(hashes, changes);
+      const hash = await masterDraftDigest(hashes, changes, source);
       const next = await reviewMasterDraft(
         assessment,
         action,
