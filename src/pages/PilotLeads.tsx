@@ -49,13 +49,49 @@ function shortId(value: string): string {
   return value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
 }
 
+const views = {
+  recent: "Recent leads",
+  unanswered: "Awaiting response",
+  notification: "Awaiting response with notification issues",
+};
+type LeadView = keyof typeof views;
+const pageSize = 50;
+
 export function PilotLeads() {
+  const [view, setView] = useState<LeadView>("recent");
+  return (
+    <>
+      <nav aria-label="Lead views" className="flex flex-wrap gap-2 px-6 pt-5">
+        {(Object.keys(views) as LeadView[]).map((key) => (
+          <button
+            key={key}
+            aria-pressed={view === key}
+            className="rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 aria-pressed:bg-teal-300 aria-pressed:text-slate-950"
+            onClick={() => setView(key)}
+          >
+            {views[key]}
+          </button>
+        ))}
+      </nav>
+      <LeadQueue key={view} view={view} />
+    </>
+  );
+}
+
+function LeadQueue({ view }: { view: LeadView }) {
+  const [offset, setOffset] = useState(0);
   const { data, loading, error, refetch } = useAsyncData<PilotIntakeLead[]>(
-    () => listPilotIntakeRequests(),
-    [],
+    () => view === "recent"
+      ? listPilotIntakeRequests()
+      : listPilotIntakeRequests(pageSize + 1, {view, offset}),
+    [view, offset],
   );
   const { live } = useRealtimeRefetch(["pilot_intake_requests"], refetch);
-  const leads = useMemo(() => data ?? [], [data]);
+  const leads = useMemo(
+    () => view === "recent" ? data ?? [] : data?.slice(0, pageSize) ?? [],
+    [data, view],
+  );
+  const hasNext = (data?.length ?? 0) > pageSize;
   const [marking, setMarking] = useState<string | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
   const [activationLead, setActivationLead] = useState<PilotIntakeLead | null>(
@@ -69,14 +105,15 @@ export function PilotLeads() {
       setMarkError(null);
       try {
         await markPilotLeadResponded(leadId);
-        refetch();
+        if (offset) setOffset(0);
+        else refetch();
       } catch (cause) {
         setMarkError(cause instanceof Error ? cause.message : String(cause));
       } finally {
         setMarking(null);
       }
     },
-    [refetch],
+    [offset, refetch],
   );
 
   if (loading) return <LoadingState label="Loading assessment leads" />;
@@ -96,13 +133,12 @@ export function PilotLeads() {
           <p className="mt-1 text-sm leading-6 text-slate-300">
             Requests from the public Reliability Intelligence Assessment intake.
             The standard engagement is US$35,000 fixed fee over 6–8 weeks for a
-            bounded fleet, site, or asset domain. Admin-visible only. Every lead
-            is acknowledged and alerted automatically; first response is due
+            bounded fleet, site, or asset domain. Admin-visible only. A human response is due
             within <span className="font-medium text-slate-200">one business hour</span>{" "}
             (Mon–Fri, 8:00am–5:00pm Mountain).
           </p>
           <p className="mt-2 text-xs leading-5 text-slate-500">
-            Activation is separate from acknowledgement: record a signed SOW,
+            Record a signed SOW,
             PO, invoice, or payment reference before creating the customer RIA.
             SyncAI does not infer “paid” from a lead status.
           </p>
@@ -158,13 +194,29 @@ export function PilotLeads() {
             className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-3 py-1.5 text-sm font-medium text-slate-950 hover:bg-teal-400 disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-300"
           >
             <Download className="h-4 w-4" aria-hidden />
-            Export CSV
+            Export visible rows as CSV
           </button>
         </div>
       </div>
 
+      {view === "recent" ? (
+        <p className="text-sm text-slate-300">Up to 300 newest requests. Both response views search all requests.</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-slate-200">
+          <p>Oldest first · Page {offset / pageSize + 1} · {leads.length} shown</p>
+          <button className="rounded border px-2 py-1 disabled:opacity-40" disabled={!offset}
+            onClick={() => setOffset(offset - pageSize)}>Previous page</button>
+          <button className="rounded border px-2 py-1 disabled:opacity-40" disabled={!hasNext}
+            onClick={() => setOffset(offset + pageSize)}>Next page</button>
+          <p className="basis-full">A notification can reach one recipient and still show failed. Check prior correspondence before replying. Mark answered only after a human response.</p>
+        </div>
+      )}
       {leads.length === 0 ? (
-        <EmptyState message="No Reliability Intelligence Assessment leads yet — public intake submissions appear here as they arrive." />
+        <EmptyState message={view === "recent"
+          ? "No Reliability Intelligence Assessment leads yet — public intake submissions appear here as they arrive."
+          : offset ? "No more requests on this page. Return to the previous page."
+          : view === "unanswered" ? "No requests awaiting a recorded response."
+          : "No unanswered requests with notification issues."} />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-white/6">
           <table className="w-full min-w-[1320px] text-sm">

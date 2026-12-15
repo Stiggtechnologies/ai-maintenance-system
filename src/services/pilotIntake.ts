@@ -137,13 +137,22 @@ function normalizeLead(
  */
 export async function listPilotIntakeRequests(
   limit = 300,
+  queue?: { view: "unanswered" | "notification"; offset: number },
 ): Promise<PilotIntakeLead[]> {
-  const read = (columns: string) =>
-    supabase
-      .from("pilot_intake_requests")
-      .select(columns)
-      .order("created_at", { ascending: false })
-      .limit(limit);
+  const read = (columns: string) => {
+    const query = supabase.from("pilot_intake_requests").select(columns);
+    if (!queue) {
+      return query.order("created_at", { ascending: false }).limit(limit);
+    }
+    // Filter before pagination so older requests remain reachable, regardless
+    // of how many newer, already-answered leads have arrived.
+    const open = query.is("first_responded_at", null);
+    if (queue.view === "notification") open.neq("notification_status", "notified");
+    return open
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(queue.offset, queue.offset + limit - 1);
+  };
 
   let { data, error } = await read(ACTIVATION_LEAD_COLUMNS);
 
@@ -152,6 +161,9 @@ export async function listPilotIntakeRequests(
   }
 
   if (error?.code === UNDEFINED_COLUMN) {
+    if (queue) {
+      throw new Error("Response tracking is unavailable. Open Recent leads to check requests manually.");
+    }
     ({ data, error } = await read(BASE_LEAD_COLUMNS));
   }
 
