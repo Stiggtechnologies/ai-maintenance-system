@@ -122,7 +122,7 @@ function RecoveryReview({
       <p>
         Only matching changes can be proposed for reversal. Verify source
         authenticity, document references, timing and downstream effects
-        independently. The browser cannot confirm who changed SAP.
+        independently. The browser cannot confirm who changed the source system.
       </p>
       <fieldset disabled={busy} className="grid gap-3">
         <label>
@@ -359,12 +359,12 @@ export function MasterDataReview({
   return (
     <details className="rounded-xl border border-slate-700 bg-slate-950 p-5 text-slate-200">
       <summary className="cursor-pointer font-semibold text-teal-200">
-        SAP master data review · Draft
+        Master data review · Draft
       </summary>
       <div className="mt-4 space-y-4 text-sm">
         <p>
           Check mapped extracts across sites. Source rows stay local until
-          downloaded. No SAP updates or register imports occur here. Use
+          downloaded. No source updates or register imports occur here. Use
           approved, de-identified extracts only.
         </p>
         <details>
@@ -662,7 +662,7 @@ export function MasterDataReview({
                 <p>
                   Select a fresh export with the same files and ordering. This
                   check compares file bytes. It cannot verify the export time or
-                  SAP connection.
+                  source connection.
                 </p>
                 {chooser("Check current CSVs against baseline", "preflight")}
                 {preflight && (
@@ -725,7 +725,7 @@ export function MasterDataReview({
                   covers mapped fields after whitespace trimming.
                 </p>
                 <p>
-                  Matching values do not establish approval or SAP execution.
+                  Matching values do not establish approval or source execution.
                   Full evidence is in the download. Showing up to 50 exceptions
                   and draft checks.
                 </p>

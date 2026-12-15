@@ -74,7 +74,7 @@ export function MasterDraftHandoff({
       <p>
         Only the fingerprint, assignment and review notes go to Data Governance.
         Keep source values out of notes. Acceptance covers staged edits only. It
-        never releases changes to SAP.
+        never releases changes to the source system.
       </p>
       <fieldset disabled={busy} className="grid gap-3">
         <label>
