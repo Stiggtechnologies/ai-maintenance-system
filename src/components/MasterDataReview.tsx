@@ -45,7 +45,12 @@ function download(payload: unknown) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-export function MasterDataReview() {
+export function MasterDataReview({
+  handoff: Handoff,
+}: {
+  handoff?: import("react").ComponentType<{ hashes: Files; changes: Draft[] }>;
+} = {}) {
+  const [revision, setRevision] = useState(0);
   const [session, setSession] = useState<Session>();
   const [after, setAfter] = useState<Source>();
   const [error, setError] = useState("");
@@ -69,6 +74,7 @@ export function MasterDataReview() {
   }, [data, session, after]);
   function reset(next?: Session) {
     nonce.current++;
+    setRevision((v) => v + 1);
     setSession(next);
     setAfter(undefined);
     setEdit(undefined);
@@ -166,9 +172,9 @@ export function MasterDataReview() {
       </summary>
       <div className="mt-4 space-y-4 text-sm">
         <p>
-          Check mapped extracts across sites. Draft changes stay in this browser
-          until downloaded. No SAP updates, approvals or register imports occur
-          here. Use approved, de-identified extracts only.
+          Check mapped extracts across sites. Source rows stay local until
+          downloaded. No SAP updates or register imports occur here. Use
+          approved, de-identified extracts only.
         </p>
         <details>
           <summary className="cursor-pointer text-teal-200">
@@ -415,6 +421,16 @@ export function MasterDataReview() {
             >
               Download draft and findings
             </button>
+            {!session.sample &&
+              session.changes.length > 0 &&
+              Handoff &&
+              !edit && (
+                <Handoff
+                  key={revision}
+                  hashes={session.source.hashes}
+                  changes={session.changes}
+                />
+              )}
             {session.sample ? (
               <button
                 className={control}

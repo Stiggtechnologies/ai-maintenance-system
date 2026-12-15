@@ -25,6 +25,8 @@ import {
 } from "../lib/data-governance";
 import { LoadingState, ErrorState } from "./ui/AsyncStates";
 import { DataStewardAgentWorkbench } from "./DataStewardAgentWorkbench";
+import { useAuth } from "./AuthProvider";
+import { MasterDraftHandoff } from "./MasterDraftHandoff";
 import { MasterDataReview } from "./MasterDataReview";
 import { TimeSynchronizationAssurance } from "./TimeSynchronizationAssurance";
 
@@ -48,12 +50,16 @@ interface SensorRow {
 }
 
 export function DataGovernance() {
+  const { profile, user } = useAuth();
   // Independent canonical reads must not disappear when an unrelated identity
   // or sensor read fails. Stable siblings also retain unresolved clock intents
   // while the governance readout retries; no approval or clock state is inferred.
   return (
     <div className="space-y-6">
-      <MasterDataReview />
+      <MasterDataReview
+        key={JSON.stringify([user?.id, profile?.id, profile?.role])}
+        handoff={MasterDraftHandoff}
+      />
       <DataGovernanceReadout />
       <TimeSynchronizationAssurance />
     </div>
