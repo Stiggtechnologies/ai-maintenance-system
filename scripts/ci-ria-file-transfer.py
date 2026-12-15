@@ -1,4 +1,5 @@
 """Round-trip a synthetic CSV between two accounts on the disposable CI stack."""
+import hashlib
 import html
 from http.client import HTTPConnection
 import json
@@ -63,9 +64,10 @@ def confirm_in_local_mailbox(email, destination):
         conn.close()
 
 
-def signup(metadata):
-    email = f"ria-{uuid4()}@example.invalid"
-    credentials = {"email": email, "password": secrets.token_urlsafe(24)}
+def signup(metadata, reviewer_id=None):
+    email = f"ria-{reviewer_id or uuid4()}@example.invalid"
+    password = os.environ["RIA_TEST_PASSWORD"] if reviewer_id else secrets.token_urlsafe(24)
+    credentials = {"email": email, "password": password}
     destination = "http://localhost:5173/signin"
     response = json.loads(request("/auth/v1/signup?" + urlencode({"redirect_to": destination}), anon_key,
                                   payload={**credentials, "data": metadata}))
@@ -87,7 +89,8 @@ def fixture_sql(statement):
 uploader, upload_token, _ = signup({
     "self_signup": "true", "requested_role": "reliability", "company": "Synthetic file review",
 })
-reviewer, review_token, reviewer_email = signup({})
+reviewer_id = UUID(os.environ["RIA_TEST_REVIEWER"]) if "RIA_TEST_REVIEWER" in os.environ else None
+reviewer, review_token, reviewer_email = signup({}, reviewer_id)
 org = UUID(fixture_sql(f"select organization_id from public.user_profiles where id = '{uploader}'"))
 assessment = uuid4()
 # Only membership and assessment are fixtures. Both file operations and the
@@ -100,18 +103,33 @@ values ('{assessment}', '{org}', 'Synthetic export review');
 """)
 filename = "inspection.csv"
 key = f"{org}/{assessment}/{uuid4()}-{filename}"
-content = 'work_order,asset,note\r\nWO-001,P-101,"Vibration, côté moteur"\r\n'.encode()
+content = 'work_order_id,asset_id,short_text\r\nWO-001,P-101,"Vibration, côté moteur"\r\nWO-0010,P-102,Other pump\r\n'.encode()
 request("/storage/v1/object/ria-source-files/" + key, upload_token, csv=content)
 request("/rest/v1/ria_data_sources", upload_token, payload={
     "organization_id": str(org), "assessment_id": str(assessment), "category": "work_orders",
     "file_name": filename, "object_path": key, "mime_type": "text/csv",
     "size_bytes": len(content), "uploaded_by": str(uploader),
+    "content_sha256": hashlib.sha256(content).hexdigest(),
 })
 records = json.loads(request(
-    f"/rest/v1/ria_data_sources?assessment_id=eq.{assessment}&select=file_name,object_path,size_bytes",
+    f"/rest/v1/ria_data_sources?assessment_id=eq.{assessment}&select=id,file_name,object_path,size_bytes",
     review_token,
 ))
+assert len(records) == 1
+source_id = UUID(records[0].pop("id"))
 assert records == [{"file_name": filename, "object_path": key, "size_bytes": len(content)}]
 received = request("/storage/v1/object/authenticated/ria-source-files/" + records[0]["object_path"], review_token)
 assert received == content, "Reviewer's downloaded bytes differ from the original CSV"
 print("PASS: a second signed-in reviewer retrieved the recorded assessment CSV byte for byte.")
+
+finding = request("/rest/v1/rpc/create_ria_finding_draft", upload_token, payload={
+    "p_assessment_id": str(assessment),
+    "p_title": "Review the pump vibration report",
+    "p_statement": "A vibration observation was recorded for P-101.",
+    "p_severity": "moderate", "p_confidence": "medium", "p_evidence_grade": "partially_supported",
+    "p_decision_boundary": "Confirm the observation before changing the maintenance plan.",
+    "p_evidence": [{"data_source_id": str(source_id), "record_reference": "WO-001",
+                    "note": "Review the original observation.", "confidence": "medium",
+                    "provenance": "Synthetic inspection export"}],
+})
+UUID(json.loads(finding))

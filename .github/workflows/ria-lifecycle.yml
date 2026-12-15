@@ -9,6 +9,8 @@ on:
       - "scripts/ci-ria-lifecycle-smoke.sh"
       - "scripts/ci-ria-file-transfer.py"
       - "tests/e2e/evaluation-confirmation.spec.ts"
+      - "tests/e2e/reviewer-citation.spec.ts"
+      - "src/services/riaDataRoom.ts"
       - "tests/e2e/fixtures/reviewer-inbox.ts"
       - "src/lib/auth.ts"
       - "src/lib/auth-page.ts"
@@ -25,6 +27,8 @@ on:
       - "scripts/ci-ria-lifecycle-smoke.sh"
       - "scripts/ci-ria-file-transfer.py"
       - "tests/e2e/evaluation-confirmation.spec.ts"
+      - "tests/e2e/reviewer-citation.spec.ts"
+      - "src/services/riaDataRoom.ts"
       - "tests/e2e/fixtures/reviewer-inbox.ts"
       - "src/lib/auth.ts"
       - "src/lib/auth-page.ts"
@@ -57,19 +61,16 @@ jobs:
       - name: Governed RIA lifecycle
         run: bash scripts/ci-ria-lifecycle-smoke.sh
 
-      - name: Assessment file transfer between customer accounts
-        run: python3 scripts/ci-ria-file-transfer.py
-
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: npm
 
-      - name: Open the signup email and recover the original browser draft
+      - name: Confirm signup, recover the draft and trace a cited export as a second reviewer
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
-          npx playwright test tests/e2e/evaluation-confirmation.spec.ts
+          npx playwright test tests/e2e/evaluation-confirmation.spec.ts tests/e2e/reviewer-citation.spec.ts
 
       - name: Diagnose lifecycle session identity
         if: failure()
