@@ -67,7 +67,7 @@ function equipmentKinds(value: string): Set<string> {
 }
 
 export function classifyDecisionQuestionScope(
-  decisionCase: Pick<DecisionCase, "asset" | "assetContext" | "title">,
+  decisionCase: Pick<DecisionCase, "asset" | "assetContext" | "title"> & Partial<Pick<DecisionCase, "messages">>,
   prompt: string,
 ): DecisionQuestionScope {
   const question = prompt.trim();
@@ -94,6 +94,15 @@ export function classifyDecisionQuestionScope(
     return "provisional_new_subject";
   }
 
+  const returningToCase = /\b(?:back to|return to|resume|continue with) (?:the |my |our )?(?:original|active|saved) case\b/i.test(question);
+  const namesActiveAsset = [...questionIds].some((id) => activeIds.has(id));
+  if (!returningToCase && !namesActiveAsset) {
+    const prior = decisionCase.messages?.slice().reverse().find((message) => message.role === "assistant");
+    if (prior?.questionScope === "provisional_new_subject" ||
+        (!prior?.questionScope && prior?.meta?.startsWith("Provisional new subject"))) {
+      return "provisional_new_subject";
+    }
+  }
   return "active_case";
 }
 

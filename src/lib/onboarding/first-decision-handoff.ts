@@ -99,18 +99,20 @@ function queryFrom(pathOrSearch: string): string {
   return queryAt >= 0 ? pathOrSearch.slice(queryAt) : "";
 }
 
-/** Pending handoff first, then the draft named by returnTo or the page search. */
+/** A link to a saved case loads it from the workspace after authentication. */
 export function readFirstDecisionDraft(
   session: Storage,
   searchOrReturn: string,
 ): DecisionCase | null {
-  const handoff = readDecisionCaseHandoff(session)?.decisionCase;
-  if (handoff?.id && handoff.objective?.trim()) return handoff;
   const params = new URLSearchParams(
     queryFrom(searchOrReturn).replace(/^\?/, ""),
   );
   const nested = params.get("returnTo");
   const query = nested ? queryFrom(nested) : queryFrom(searchOrReturn);
+  const caseId = new URLSearchParams(query).get("case");
+  if (caseId && isPersistedDecisionCase(caseId)) return null;
+  const handoff = readDecisionCaseHandoff(session)?.decisionCase;
+  if (handoff?.id && handoff.objective?.trim()) return handoff;
   return readEvaluationDraftLocation(query, session)?.decisionCase ?? null;
 }
 

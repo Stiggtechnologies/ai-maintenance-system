@@ -33,6 +33,8 @@ import {
   type DatasetSlot,
   type Readiness,
   answerClarification,
+  downloadCitedExport,
+  findCitedRecords,
   loadCanonicalAssets,
   loadDataRoom,
   openClarification,
@@ -42,7 +44,13 @@ import {
   upsertAlias,
 } from "../../services/riaDataRoom";
 
+import type { RiaFindingEvidence } from "../../services/riaAssessment";
+
 interface DataRoomProps {
+  citation?: Pick<
+    RiaFindingEvidence,
+    "data_source_id" | "record_reference"
+  > | null;
   assessmentId: string;
   organizationId: string;
   /** Menu-level affordance only. The database is the boundary. */
@@ -72,7 +80,12 @@ const READINESS_MEANING: Record<Readiness, string> = {
 
 function percent(share: number | null): string {
   if (share === null) return "no such column";
-  return `${Math.round(share * 100)}%`;
+  if (share > 0 && share < 0.00001) return "<0.001%";
+  if (share < 1 && share > 0.99999) return ">99.999%";
+  return share.toLocaleString(undefined, {
+    style: "percent",
+    maximumFractionDigits: 3,
+  });
 }
 
 function SlotCard({
@@ -220,7 +233,8 @@ function SlotCard({
               <ul className="mt-2 space-y-1">
                 {source.dq_exceptions.map((exception, index) => (
                   <li key={index} className="text-xs text-slate-400">
-                    {exception.rows?.toLocaleString() ?? "?"} rows —{" "}
+                    {exception.rows?.toLocaleString() ?? "?"}{" "}
+                    {exception.rows === 1 ? "row" : "rows"} —{" "}
                     {exception.reason ?? "unstated"}
                   </li>
                 ))}
@@ -452,24 +466,57 @@ function ClarificationQueue({
 
 function AliasMap({
   aliases,
-  assets,
   canEdit,
+  busy,
   onAdd,
 }: {
   aliases: DataRoomState["aliases"];
-  assets: Array<{ id: string; name: string; tag: string | null }>;
   canEdit: boolean;
+  busy: boolean;
   onAdd: (
     system: string,
     alias: string,
     canonical: string,
     canonicalAssetId: string,
-  ) => void;
+  ) => Promise<boolean>;
 }) {
   const [system, setSystem] = useState("");
   const [alias, setAlias] = useState("");
   const [canonical, setCanonical] = useState("");
   const [assetId, setAssetId] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<Awaited<
+    ReturnType<typeof loadCanonicalAssets>
+  > | null>(null);
+  const [lookupError, setLookupError] = useState("");
+
+  useEffect(() => {
+    if (!canEdit) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const next = await loadCanonicalAssets(search, page);
+        if (active) setResult(next);
+      } catch {
+        if (active) setLookupError("Could not load the asset register.");
+      }
+    };
+    const timer = window.setTimeout(load, search ? 200 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [canEdit, search, page]);
+
+  function changeLookup(term: string, nextPage: number) {
+    setAssetId("");
+    setResult(null);
+    setLookupError("");
+    setSearch(term);
+    setPage(nextPage);
+  }
 
   return (
     <section className="mt-8" aria-labelledby="alias-heading">
@@ -502,19 +549,19 @@ function AliasMap({
             </p>
             <span
               className={`rounded-full border px-2 py-0.5 text-xs ${
-                entry.resolved
+                entry.canonical_asset_id && entry.resolved
                   ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
                   : "border-amber-300/25 bg-amber-300/10 text-amber-200"
               }`}
             >
-              {entry.resolved ? "resolved" : "unresolved"}
+              {entry.resolved && entry.canonical_asset_id ? "resolved" : entry.canonical_asset_ref ? "Reference only" : "unresolved"}
             </span>
           </div>
         ))}
       </div>
 
       {canEdit && (
-        <div className="mt-4 grid gap-2 sm:grid-cols-5">
+        <fieldset disabled={busy} aria-label="Map a source alias" className="mt-4 grid gap-2 sm:grid-cols-5">
           <input
             aria-label="Alias source system"
             placeholder="Source system"
@@ -534,19 +581,55 @@ function AliasMap({
             free-text ref is the fallback for an asset the register does not
             hold yet, not the primary path.
           */}
-          <select
-            aria-label="Canonical asset"
-            value={assetId}
-            onChange={(event) => setAssetId(event.target.value)}
-            className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
-          >
-            <option value="">Canonical asset…</option>
-            {assets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.tag ? `${asset.tag} — ${asset.name}` : asset.name}
-              </option>
-            ))}
-          </select>
+          <div>
+            <input
+              type="search"
+              aria-label="Find asset by name or tag"
+              placeholder="Find asset by name or tag"
+              value={search}
+              onChange={(e) => changeLookup(e.target.value, 0)}
+              className="mb-2 w-full rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
+            />
+            <select
+              aria-label="Canonical asset"
+              value={assetId}
+              onChange={(event) => setAssetId(event.target.value)}
+              className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
+            >
+              <option value="">Canonical asset…</option>
+              {result?.assets.map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.tag ? `${asset.tag} — ${asset.name}` : asset.name}
+                </option>
+              ))}
+            </select>
+            <div aria-live="polite" className="mt-1 text-xs text-slate-400">
+              {lookupError ||
+                (!result
+                  ? "Loading assets…"
+                  : !result.assets.length
+                    ? "No matching assets."
+                    : "")}
+            </div>
+            {(page > 0 || result?.hasMore) && (
+              <div className="flex gap-3 text-xs text-slate-300">
+                <button
+                  type="button"
+                  disabled={!page}
+                  onClick={() => changeLookup(search, page - 1)}
+                >
+                  Previous assets
+                </button>
+                <button
+                  type="button"
+                  disabled={!result?.hasMore}
+                  onClick={() => changeLookup(search, page + 1)}
+                >
+                  Next assets
+                </button>
+              </div>
+            )}
+          </div>
           <input
             aria-label="Canonical asset reference"
             placeholder="Or a ref, if unregistered"
@@ -555,8 +638,8 @@ function AliasMap({
             className="rounded-md border border-white/10 bg-[#081018] px-3 py-2 text-sm text-white"
           />
           <button
-            onClick={() => {
-              onAdd(system, alias, canonical, assetId);
+            onClick={async () => {
+              if (!(await onAdd(system, alias, canonical, assetId))) return;
               setSystem("");
               setAlias("");
               setCanonical("");
@@ -566,22 +649,93 @@ function AliasMap({
           >
             Map alias
           </button>
-        </div>
+        </fieldset>
       )}
     </section>
   );
 }
 
+function CitedRecords({
+  source, reference, organizationId, assessmentId,
+}: Pick<DataRoomProps, "organizationId" | "assessmentId"> & {
+  source: DataRoomSource;
+  reference: string;
+}) {
+  const [searchId, setSearchId] = useState(reference);
+  const [result, setResult] = useState<ReturnType<typeof findCitedRecords> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const category = source.category;
+  if (category !== "work_orders" && category !== "pm_plans") return null;
+
+  async function lookup(category: "work_orders" | "pm_plans") {
+    setLoading(true);
+    setError("");
+    try {
+      const file = await downloadCitedExport(source, organizationId, assessmentId);
+      setResult(findCitedRecords(await file.text(), category, searchId));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not read the cited record.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 text-sm text-slate-200" data-clarity-mask="true">
+      <label className="mb-2 block">
+        {category === "work_orders" ? "Work order ID" : "Maintenance plan ID"}
+        <input
+          className="mt-1 block w-full max-w-sm rounded border border-white/20 bg-slate-900 px-3 py-2"
+          value={searchId}
+          disabled={loading}
+          onChange={(event) => {
+            setSearchId(event.target.value);
+            setResult(null);
+            setError("");
+          }}
+        />
+      </label>
+      <button type="button" className="text-teal-200 underline" disabled={loading || !searchId.trim()}
+        onClick={() => result ? setResult(null) : void lookup(category)}>
+        {loading ? "Searching…" : result ? "Hide records" : "Find exact ID in cited file"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <div aria-live="polite">
+          {searchId.trim() !== reference.trim() && (
+            <p>Searching the file for {searchId.trim()}. The saved reference is unchanged.</p>
+          )}
+          {result.count === 0 && <p>No exact ID match. Check the reference against the original export.</p>}
+          {result.count > 1 && <p className="text-amber-200">{result.count} records share this ID. Check each before relying on the citation.</p>}
+          {result.count > 10 && <p>Showing the first 10. Download the export to review all matches.</p>}
+          {result.matches.map(({ row, values }) => (
+            <div key={row} className="mt-3 border-t border-white/15 pt-2">
+              <p>Data record {row}</p>
+              <dl className="grid grid-cols-2 gap-1">
+                {values.map(({ name, value }) => (
+                  <div key={name} className="break-words">
+                    <dt className="text-slate-400">{name.replace(/_/g, " ")}</dt>
+                    <dd>{value || "Empty"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DataRoom({
+  citation,
   assessmentId,
   organizationId,
   canSupply = true,
   canRate = true,
 }: DataRoomProps) {
   const [state, setState] = useState<DataRoomState | null>(null);
-  const [assets, setAssets] = useState<
-    Array<{ id: string; name: string; tag: string | null }>
-  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -597,16 +751,6 @@ export function DataRoom({
       try {
         const next = await loadDataRoom(assessmentId);
         if (!cancelled) setState(next);
-        // The canonical asset list is for the alias map only. Failing to load
-        // it must not take the Data Room down with it — the free-text ref
-        // still works, so the degradation is a smaller selector, not an error
-        // page over the readiness state.
-        try {
-          const assetRows = await loadCanonicalAssets();
-          if (!cancelled) setAssets(assetRows);
-        } catch {
-          if (!cancelled) setAssets([]);
-        }
       } catch (caught) {
         if (!cancelled)
           setError(
@@ -633,10 +777,12 @@ export function DataRoom({
         const message = await action();
         if (message) setNotice(message);
         await refresh();
+        return true;
       } catch (caught) {
         setError(
           caught instanceof Error ? caught.message : "The action failed.",
         );
+        return false;
       } finally {
         setBusy(null);
       }
@@ -673,6 +819,9 @@ export function DataRoom({
   if (!state) return null;
 
   const readiness = state.readiness;
+  const citedSource = citation
+    ? state.sources.find((source) => source.id === citation.data_source_id)
+    : undefined;
 
   return (
     <div>
@@ -682,6 +831,86 @@ export function DataRoom({
         installation. Each dataset below is a slot the intake pack asks for, and
         a slot with nothing in it is stated rather than hidden.
       </p>
+
+      {citation && (
+        <section
+          aria-label="Cited evidence"
+          className="mt-5 rounded-xl border border-teal-300/30 p-4"
+        >
+          <h2 className="font-semibold text-white">Cited evidence</h2>
+          {citedSource ? (
+            <>
+              <p className="mt-2 text-sm text-teal-200">
+                {citedSource.file_name}
+              </p>
+              {citedSource.deleted_at && (
+                <p className="text-sm text-amber-200">Source retired</p>
+              )}
+              {!citedSource.deleted_at && citedSource.raw_retained && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  className="mt-2 rounded-md border border-white/15 px-3 py-2 text-sm text-white"
+                  onClick={async () => {
+                    setBusy("download-citation");
+                    setError("");
+                    try {
+                      const file = await downloadCitedExport(
+                        citedSource,
+                        organizationId,
+                        assessmentId,
+                      );
+                      const url = URL.createObjectURL(file);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = citedSource.file_name;
+                      try {
+                        link.click();
+                      } finally {
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }
+                    } catch (caught) {
+                      setError(
+                        caught instanceof Error
+                          ? caught.message
+                          : "Could not retrieve the cited export for this account.",
+                      );
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                >
+                  Download cited export
+                </button>
+              )}
+              {!/^[0-9a-f]{64}$/i.test(citedSource.content_sha256 ?? "") && (
+                <p className="mt-1 text-sm text-amber-200">
+                  No verifiable content fingerprint was recorded for this
+                  export.
+                </p>
+              )}
+              {citation.record_reference && (
+                <p className="mt-1 text-sm text-slate-300">
+                  Record reference: {citation.record_reference}
+                </p>
+              )}
+              {!citedSource.deleted_at && citedSource.raw_retained && (
+                <CitedRecords
+                  key={JSON.stringify([organizationId, assessmentId, citedSource.id, citation.record_reference, citedSource.content_sha256])}
+                  source={citedSource}
+                  reference={citation.record_reference ?? ""}
+                  organizationId={organizationId}
+                  assessmentId={assessmentId}
+                />
+              )}
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-amber-200">
+              The cited source is unavailable in this assessment.
+            </p>
+          )}
+        </section>
+      )}
 
       {readiness && (
         <div
@@ -815,10 +1044,11 @@ export function DataRoom({
 
       <AliasMap
         aliases={state.aliases}
-        assets={assets}
+        key={assessmentId}
+        busy={busy !== null}
         canEdit={canSupply}
         onAdd={(system, alias, canonical, canonicalAssetId) =>
-          void run("alias", () =>
+          run("alias", () =>
             upsertAlias(
               assessmentId,
               system,

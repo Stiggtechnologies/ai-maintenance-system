@@ -94,6 +94,7 @@ import {
   createHonestEmptyDecisionCase,
   isSeedDecisionCaseId,
   resolveDecisionAskBinding,
+  decisionQuestionLimit,
 } from "../lib/decision-case-honesty";
 import { classifyDecisionQuestionScope } from "../lib/reliability-agent-contract";
 import {
@@ -268,8 +269,10 @@ function exportDecisionRecord(active: DecisionCase, publicMode: boolean) {
 
 export function DecisionCaseWorkspacePage({
   publicMode = false,
+  preserveWorkspaceDestination = false,
 }: {
   publicMode?: boolean;
+  preserveWorkspaceDestination?: boolean;
 }) {
   const { caseId, capabilityId } = useParams<{
     caseId?: string;
@@ -334,6 +337,7 @@ export function DecisionCaseWorkspacePage({
   );
   const [attachment, setAttachment] = useState<AttachmentProfile | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [includeFullExtract, setIncludeFullExtract] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -743,8 +747,24 @@ export function DecisionCaseWorkspacePage({
       setAttachmentError(result.error);
       return;
     }
+    setIncludeFullExtract(false);
     setAttachment(result);
   };
+
+  const attachmentScope = attachment && (
+    <span>
+      {includeFullExtract
+        ? `All ${attachment.rowCount} rows will be sent`
+        : `${attachment.sampleRows.length} of ${attachment.rowCount} rows sampled`}
+      {attachment.fullExtract && (
+        <label>
+          <input type="checkbox" checked={includeFullExtract}
+            onChange={(event) => setIncludeFullExtract(event.target.checked)} />
+          Send the full extract
+        </label>
+      )}
+    </span>
+  );
 
   const sendMessage = async (suggestion?: string) => {
     if (publicMode && photo) {
@@ -760,13 +780,18 @@ export function DecisionCaseWorkspacePage({
     // The attachment profile is prepended rather than hidden, so the message
     // in the transcript is exactly what was sent — the person can audit it.
     const text = [
-      attachment ? formatAttachmentForMessage(attachment) : "",
+      attachment ? formatAttachmentForMessage(attachment, includeFullExtract) : "",
       photoLine,
       typed,
     ]
       .filter(Boolean)
       .join("\n\n");
     if (!text || replying) return;
+    const limit = decisionQuestionLimit(text, publicMode && !askBinding.bound);
+    if (text.length > limit) {
+      setAttachmentError(`This message is ${text.length - limit} characters over the limit. Shorten the question or use a smaller extract, then send again.`);
+      return;
+    }
     if (
       active.billingMode === "paused" ||
       (!publicMode &&
@@ -816,7 +841,7 @@ export function DecisionCaseWorkspacePage({
       });
       updateCase((current) => ({
         ...current,
-        messages: [...current.messages, response.message],
+        messages: [...current.messages, { ...response.message, questionScope: response.scope }],
         tokensUsed: current.tokensUsed + response.estimatedTokens,
       }));
     } catch {
@@ -1198,9 +1223,7 @@ export function DecisionCaseWorkspacePage({
                   <Paperclip size={13} />
                   <span className="dw-attach-name">{attachment.name}</span>
                   <span className="dw-attach-meta">
-                    {attachment.rowCount.toLocaleString()} rows ×{" "}
-                    {attachment.headers.length} cols · column names and{" "}
-                    {attachment.sampleRows.length} sample rows will be included
+                    {attachmentScope}
                   </span>
                   <button
                     type="button"
@@ -1554,6 +1577,7 @@ export function DecisionCaseWorkspacePage({
         {emptyConversation ? (
           <PublicAskEmpty
             askBar={publicAskBar}
+            workspaceSignInHref={preserveWorkspaceDestination ? signInHref : undefined}
             search={location.search}
             onSelectIntent={tryPublicIntent}
             attachmentInputs={
@@ -1590,8 +1614,7 @@ export function DecisionCaseWorkspacePage({
                     <span>
                       <Paperclip size={14} />
                       <strong>{attachment.name}</strong>
-                      {attachment.rowCount.toLocaleString()} rows · sampled for
-                      this question
+                      {attachmentScope}
                       <button
                         type="button"
                         onClick={() => setAttachment(null)}
@@ -1866,10 +1889,7 @@ export function DecisionCaseWorkspacePage({
                       <Paperclip size={13} />
                       <span className="dw-attach-name">{attachment.name}</span>
                       <span className="dw-attach-meta">
-                        {attachment.rowCount.toLocaleString()} rows ×{" "}
-                        {attachment.headers.length} cols · column names and{" "}
-                        {attachment.sampleRows.length} sample rows will be
-                        included
+                        {attachmentScope}
                       </span>
                       <button
                         type="button"

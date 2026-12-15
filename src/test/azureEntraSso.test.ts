@@ -24,7 +24,7 @@ describe("Azure A3 verified Entra session contract", () => {
     expect(authClient).toContain('flowType: "pkce"');
     expect(authClient).toContain("appendPkceFlowIdToRedirects: true");
     expect(authClient).toContain(
-      'url.pathname !== "/auth/callback/azure"',
+      'window.location.pathname !== "/auth/callback/azure"',
     );
     expect(federation).toContain("PKCE_FLOW_ID_PARAM");
     expect(federation).toContain("Implicit Microsoft tokens are not accepted");

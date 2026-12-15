@@ -6,7 +6,6 @@ import type {
 } from "../lib/decision-case";
 import {
   createCoworkWorkspaceFromObjective,
-  getCoworkMessages,
   sendCoworkMessage,
 } from "./operatingLoopService";
 import { runPublicDecisionCaseAgent } from "./publicReliabilityAgent";
@@ -469,13 +468,11 @@ async function respondToDecisionQuestion(
     );
   }
   if (binding.bound && isPersistedDecisionCase(decisionCase.id)) {
-    await sendCoworkMessage(
+    const { row: reply, generated } = await sendCoworkMessage(
       decisionCase.id,
       buildGroundedCaseContext(decisionCase, questionScope),
       prompt,
     );
-    const messages = await getCoworkMessages(decisionCase.id);
-    const reply = [...messages].reverse().find((item) => item.role !== "user");
     if (reply?.message) {
       return {
         message: {
@@ -484,12 +481,10 @@ async function respondToDecisionQuestion(
           author: reply.agent || "SyncAI",
           text: reply.message,
           createdAt: reply.created_at,
-          meta: reply.confidence
-            ? `${reply.confidence}% confidence`
-            : "Governed response",
+          meta: generated ? "Governed response" : "Analysis unavailable",
         },
         estimatedTokens: estimateTokens(prompt + reply.message),
-        source: "live",
+        source: generated ? "live" : "deterministic",
         scope: questionScope,
       };
     }

@@ -1305,7 +1305,7 @@ export async function sendCoworkMessage(
   workspaceId: string,
   objective: string,
   text: string,
-): Promise<void> {
+): Promise<{ row: CoworkMessageRow; generated: boolean }> {
   const ctx = await getOrgContext();
   const { error } = await supabase.from("cowork_messages").insert({
     organization_id: ctx.organizationId,
@@ -1326,22 +1326,26 @@ export async function sendCoworkMessage(
       },
     },
   );
-  const reply = fnError
-    ? "The reliability agent is unavailable right now — your message is saved and the team can continue."
-    : ((data as { response?: string })?.response ?? "(no response)");
-
-  await supabase.from("cowork_messages").insert({
-    organization_id: ctx.organizationId,
-    workspace_id: workspaceId,
-    agent: "Reliability Engineering",
-    role: "agent",
-    message: reply.slice(0, 4000),
-    confidence: fnError ? null : 85,
-  });
+  const answer = typeof data?.response === "string" ? data.response.trim() : "";
+  const generated = !fnError && data?.success !== false && Boolean(answer);
+  const { data: row, error: replyError } = await supabase
+    .from("cowork_messages")
+    .insert({
+      organization_id: ctx.organizationId,
+      workspace_id: workspaceId,
+      agent: "Reliability Engineering",
+      role: "agent",
+      message: generated ? answer : "The reliability agent is unavailable right now — your message is saved and the team can continue.",
+      confidence: null,
+    })
+    .select("*")
+    .single<CoworkMessageRow>();
+  if (replyError || !row) fail("Could not confirm the saved workspace reply", replyError);
   await supabase
     .from("cowork_workspaces")
     .update({ updated_at: new Date().toISOString() })
     .eq("id", workspaceId);
+  return { row, generated };
 }
 
 /** Client-side CSV download — real export, no server round-trip. */

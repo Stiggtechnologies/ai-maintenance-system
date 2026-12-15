@@ -200,10 +200,9 @@ export function Signup({ onSuccess, onTabChange }: SignupProps) {
               <strong className="text-industrial-text">
                 {confirmationEmail}
               </strong>
-              . The question and evidence are only in this browser tab. If you
-              open the confirmation link elsewhere, return to this tab and sign
-              in here, or the draft is lost. This screen will not create another
-              workspace.
+              . {journey
+                ? "The question and evidence are only in this browser tab. If you open the confirmation link elsewhere, return to this tab and sign in here, or the draft is lost."
+                : "After you verify your email, return to this tab and sign in to continue where you started."}
             </p>
           ) : null}
           <button

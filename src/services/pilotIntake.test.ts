@@ -11,6 +11,7 @@ const state: {
     error: { message: string; code?: string } | null;
   };
   calls: {
+    filters?: unknown[][];
     from?: string;
     select?: string;
     order?: [string, any];
@@ -32,7 +33,14 @@ vi.mock("../lib/supabase", () => {
     state.selects.push(cols);
     return builder;
   });
+  for (const method of ["is", "neq", "range"]) {
+    builder[method] = (...args: unknown[]) => {
+      (state.calls.filters ??= []).push([method, ...args]);
+      return builder;
+    };
+  }
   builder.order = vi.fn((col: string, opts: any) => {
+    (state.calls.filters ??= []).push(["order", col, opts]);
     state.calls.order = [col, opts];
     return builder;
   });
@@ -57,6 +65,7 @@ vi.mock("../lib/supabase", () => {
 });
 
 import {
+  submitPilotIntake,
   activateRiaFromIntake,
   listPilotIntakeRequests,
   listRiaActivationOrganizations,
@@ -85,6 +94,28 @@ describe("listPilotIntakeRequests", () => {
     expect(state.calls.select).toContain("company");
     expect(state.calls.select).toContain("notification_status");
     expect(state.calls.select).toContain("created_at");
+  });
+
+  it("filters notification issues before pagination past the recent window", async () => {
+    await listPilotIntakeRequests(51, {view: "notification", offset: 350});
+    expect(state.calls.filters).toEqual([
+      ["is", "first_responded_at", null],
+      ["neq", "notification_status", "notified"],
+      ["order", "created_at", {ascending:true}],
+      ["order", "id", {ascending:true}],
+      ["range", 350, 400],
+    ]);
+  });
+
+  it("includes notified leads until someone records a response", async () => {
+    await listPilotIntakeRequests(51, {view:"unanswered",offset:0});
+    expect(state.calls.filters?.map((f) => f[0])).toEqual(["is","order","order","range"]);
+  });
+
+  it("never substitutes unfiltered history when response tracking is absent", async () => {
+    state.result = {data:null,error:{code:"42703",message:"missing column"}};
+    await expect(listPilotIntakeRequests(51,{view:"unanswered",offset:0})).rejects.toThrow(/tracking is unavailable/);
+    expect(state.selects).toHaveLength(2);
   });
 
   it("returns the leads the admin's RLS scope allows", async () => {
@@ -355,5 +386,24 @@ describe("RIA commercial activation callers", () => {
       available: false,
       organizations: [],
     });
+  });
+});
+
+describe("assessment submission receipt", () => {
+  beforeEach(resetState);
+  const request = {
+    name: "Test Buyer", email: "buyer@example.test", company: "Example",
+    role: "", industry: "", assetScope: "Pumps", systemOfRecord: "",
+    historyAvailable: "", primaryPain: "Bearing noise", dataReadiness: "",
+    securityNeed: "", commercialModel: "", notes: "",
+  };
+  it.each([null, "", {}, "unexpected"])("rejects a missing or malformed receipt (%j)", async (data) => {
+    state.rpcResult = { data, error: null };
+    await expect(submitPilotIntake(request)).rejects.toThrow(/receipt/);
+  });
+  it("accepts the request ID returned by the queue", async () => {
+    const id = "0aee1d01-50f1-4521-86d0-cafa934e1911";
+    state.rpcResult = { data: id, error: null };
+    await expect(submitPilotIntake(request)).resolves.toEqual({ id });
   });
 });

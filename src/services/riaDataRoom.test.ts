@@ -19,7 +19,7 @@
  * evidence-graded assessment is owed the difference.
  */
 import { describe, expect, it } from "vitest";
-import { REQUIRED_FIELDS, profileFile } from "./riaDataRoom";
+import { REQUIRED_FIELDS, profileFile, findCitedRecords } from "./riaDataRoom";
 
 /** The arithmetic the shipped uploader used, kept so the bug stays visible. */
 function shippedRecordCount(text: string): number {
@@ -37,6 +37,15 @@ const WORK_ORDERS_WITH_A_MULTILINE_DESCRIPTION = [
 ].join("\n");
 
 describe("the record count the customer is shown", () => {
+  it("counts missing identifiers across the whole export beyond the mapping sample", async () => {
+    const rows = Array.from({ length: 2100 }, (_, index) =>
+      [index === 2099 ? "" : `WO-${index}`, "T-04"].join(","),
+    );
+    const profile = await profileFile("work_orders", ["work_order_id,asset_id", ...rows].join("\n"));
+    expect(profile.identifier_coverage).toBe(2099 / 2100);
+    expect(profile.dq_exceptions).toEqual([{ rows: 1, reason: "work_order_id is blank" }]);
+  });
+
   it("counts work orders, not lines — the shipped arithmetic did not", () => {
     const text = WORK_ORDERS_WITH_A_MULTILINE_DESCRIPTION;
     // The bug, demonstrated: one quoted line break inflates the count by one.
@@ -206,5 +215,19 @@ describe("the fingerprint", () => {
     }
     expect(a.content_sha256).toBe(b.content_sha256);
     expect(a.content_sha256).not.toBe(c.content_sha256);
+  });
+});
+
+describe("cited maintenance records", () => {
+  it("matches the PM identifier independently of the asset", () => {
+    const result = findCitedRecords("asset_id_or_class,pm_id,task_name\nPM-18,PM-1,Other\nP-02,PM-18,Inspect", "pm_plans", "PM-18");
+    expect(result.count).toBe(1);
+    expect(result.matches[0].row).toBe(2);
+  });
+
+  it("rejects ambiguous, absent and misaligned columns", () => {
+    for (const csv of ["work_order_id,Work Order ID\nA,B", "asset_id\nA", "work_order_id,status\nA,B,C"]) {
+      expect(() => findCitedRecords(csv, "work_orders", "A")).toThrow();
+    }
   });
 });

@@ -334,6 +334,7 @@ export function AppShell({ children, currentPath, onNavigate }: AppShellProps) {
     userContext.user_id === user?.id &&
     profile?.id === user.id &&
     profileOrg === userContext.organization_id;
+  const [signOutState, setSignOutState] = useState<"idle" | "pending" | "failed">("idle");
   const [isCollapsed, setIsCollapsed] = useState(false);
   const isMobile = !useMediaQuery("(min-width: 768px)");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -478,7 +479,12 @@ export function AppShell({ children, currentPath, onNavigate }: AppShellProps) {
   };
 
   const handleSignOut = async () => {
-    await platformService.signOut();
+    setSignOutState("pending");
+    try {
+      await platformService.signOut();
+    } catch {
+      setSignOutState("failed");
+    }
   };
 
   const toggleGroup = (id: string) => {
@@ -712,14 +718,19 @@ export function AppShell({ children, currentPath, onNavigate }: AppShellProps) {
         <div className="border-t border-white/5 p-2">
           <button
             onClick={handleSignOut}
+            disabled={signOutState === "pending"}
+            aria-busy={signOutState === "pending"}
             aria-label="Sign out"
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-300 ${
               isCollapsed ? "justify-center" : ""
             }`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            {!isCollapsed && <span className="text-sm">Sign Out</span>}
+            {!isCollapsed && <span className="text-sm">{signOutState === "pending" ? "Signing out…" : "Sign Out"}</span>}
           </button>
+          {signOutState === "failed" && (
+            <p role="alert" className="mt-2 text-sm text-red-300">Sign-out failed. Try again.</p>
+          )}
           {!isCollapsed && (
             <div className="mt-2 px-2 py-1">
               <BrandWordmark className="h-5" />

@@ -726,7 +726,19 @@ describe("P0.2 Decision Case spine on /get-started", () => {
     ).toMatch(/Met/);
   });
 
-  it("sends a secure workspace invitation only after binding a tenant authority", async () => {
+  it("allows an administrator to invite a new viewer without assigning approval authority", async () => {
+    authHolder.user = { id: "user-1" };
+    authHolder.profile = { role: "admin" };
+    renderOpening();
+    openSpine();
+    fireEvent.change(await screen.findByLabelText("Reviewer’s work email"), { target: { value: "new-reviewer@example.invalid" } });
+    fireEvent.click(screen.getByTestId("spine-send-invite"));
+    await waitFor(() => expect(invitation.send).toHaveBeenCalledWith({
+      decisionCaseId: "11111111-1111-4111-8111-111111111111", name: "", email: "new-reviewer@example.invalid",
+    }));
+  });
+
+  it("defaults the workspace invitation to the recorded tenant authority", async () => {
     authHolder.user = { id: "user-1" };
     authHolder.profile = { role: "admin" };
     renderOpening();

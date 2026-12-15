@@ -691,8 +691,12 @@ test("11 — security audit log is admin-only and records sign-ins", async ({
   await expect(email).toBeVisible({ timeout: 20_000 });
   await email.fill("admin@syncai.ca");
   await page.locator('input[type="password"]').fill("Admin123!@#");
+  const auditWrite = page.waitForResponse(response =>
+    response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/rest/v1/rpc/record_security_event"
+    && response.request().postDataJSON()?.p_event_type === "sign_in");
   await page.getByRole("button", { name: /access syncai/i }).click();
-  await page.waitForTimeout(1500); // let the sign_in event record
+  expect((await auditWrite).ok()).toBe(true);
   await page.goto("/security-log");
   await expect(
     page.getByRole("heading", { name: "Security Audit Log" }),
@@ -766,7 +770,10 @@ test("public first decision retains full evidence through auth and reports faile
   expect(returned.searchParams.get("view")).toBe("evaluation");
   expect(workspaceCreates).toBe(1);
   await expect(page.getByText(question,{exact:true}).first()).toBeVisible();
-  await expect(page.getByText(new RegExp(evidence)).first()).toBeVisible();
+  const excerpt = page.locator("details").filter({ has: page.locator("pre", { hasText: evidence }) });
+  await excerpt.locator("summary").click();
+  await expect(excerpt.locator("pre")).toBeVisible();
+  await expect(excerpt.locator("pre")).toHaveText(evidence);
   await expect(page.getByTestId("spine-proof-body")).toContainText("Intent is coordinate");
   await expect(page.getByTestId("spine-proof-body")).toContainText(evidence);
   await expect(page.getByTestId("spine-save-workspace")).toHaveText(/Save to workspace|Save updates/);

@@ -218,9 +218,8 @@ describe("Signup industry selection", () => {
     expect(
       screen.getAllByText(/will not create another workspace/i).length,
     ).toBeGreaterThan(0);
-    expect(document.body.textContent).toMatch(
-      /If you open the confirmation link elsewhere, return to this tab and sign in here, or the draft is lost\./,
-    );
+    expect(screen.getByText(/After you verify your email, return to this tab and sign in/)).toBeVisible();
+    expect(document.body.textContent).not.toContain("or the draft is lost");
     expect(document.body.textContent).not.toMatch(/Reliability Engineer case/i);
   });
 

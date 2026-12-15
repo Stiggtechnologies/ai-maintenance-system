@@ -88,6 +88,7 @@ import { ApprovalQueue } from "./components/ApprovalQueue";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { useAuth } from "./components/AuthProvider";
 import { getRoleHome } from "./lib/roleNavigation";
+import { ReviewInvitation } from "./pages/ReviewInvitation";
 import { hasWorkspaceMembership } from "./lib/auth";
 import { ReliabilityCopilotPage } from "./pages/ReliabilityCopilotPage";
 import { FirstCustomerPilotPage } from "./pages/FirstCustomerPilotPage";
@@ -125,12 +126,12 @@ import {
   type AuthPage as Page,
 } from "./lib/auth-page";
 
-function PublicCopilotExperience() {
+function PublicCopilotExperience({ preserveWorkspaceDestination = false }: { preserveWorkspaceDestination?: boolean }) {
   useEffect(() => {
     document.title = "SyncAI | Governed Engineering Intelligence";
   }, []);
 
-  return <DecisionCaseWorkspacePage publicMode />;
+  return <DecisionCaseWorkspacePage publicMode preserveWorkspaceDestination={preserveWorkspaceDestination} />;
 }
 
 function DemoPathRedirect() {
@@ -190,41 +191,32 @@ function ApplicationRoutes() {
   };
 
   useEffect(() => {
-    supabase.auth
-      .getSession()
-      .then(async ({ data: { session } }) => {
-        const workspaceAuthorized = session
-          ? await hasWorkspaceMembership(session.user.id)
-          : false;
-        setIsAuthenticated(workspaceAuthorized);
-        if (workspaceAuthorized) {
-          setCurrentPage("app");
-          setSignInApproved(true);
-        }
+    let revision = 0;
+    let authorizationTimer: ReturnType<typeof setTimeout>;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const current = ++revision;
+      clearTimeout(authorizationTimer);
+      if (!session) {
+        setIsAuthenticated(false);
+        setCurrentPage(page => pageAfterWorkspaceAuthorization(page, false));
+        setSignInApproved(false);
         setLoading(false);
-      })
-      .catch(() => {
+        return;
+      }
+      authorizationTimer = setTimeout(async () => {
+        const authorized = await hasWorkspaceMembership(session.user.id);
+        if (current !== revision) return;
+        setIsAuthenticated(authorized);
+        setCurrentPage(page => pageAfterWorkspaceAuthorization(page, authorized));
+        if (!authorized || event === "INITIAL_SESSION") setSignInApproved(authorized);
         setLoading(false);
-      });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void (async () => {
-        const workspaceAuthorized = session
-          ? await hasWorkspaceMembership(session.user.id)
-          : false;
-        setIsAuthenticated(workspaceAuthorized);
-        setCurrentPage((page) =>
-          pageAfterWorkspaceAuthorization(page, workspaceAuthorized),
-        );
-        if (!workspaceAuthorized) {
-          setSignInApproved(false);
-        }
-      })();
+      }, 0);
     });
-
-    return () => subscription.unsubscribe();
+    return () => {
+      ++revision;
+      clearTimeout(authorizationTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const handleAuthSuccess = async () => {
@@ -241,6 +233,10 @@ function ApplicationRoutes() {
     setSignInApproved(true);
     setCurrentPage("app");
   };
+
+  useEffect(() => {
+    if (location.pathname !== "/signin") signInTransition.current = null;
+  }, [location.pathname]);
 
   const handleSignInSuccess = useCallback(() => {
     if (signInTransition.current) return signInTransition.current;
@@ -284,18 +280,18 @@ function ApplicationRoutes() {
             window.localStorage,
             window.sessionStorage,
           );
-          window.location.assign(destination);
+          navigate(destination, { replace: true });
           return;
         } catch {
           // Keep the staged case in this tab so a transient failure can be
           // retried without losing the public Decision Case.
         }
       }
-      window.location.assign(signInReturnTo);
+      navigate(signInReturnTo, { replace: true });
     })();
     signInTransition.current = transition;
     return transition;
-  }, [signInReturnTo]);
+  }, [navigate, signInReturnTo]);
 
   if (loading) return <LoadingScreen />;
 
@@ -343,7 +339,12 @@ function ApplicationRoutes() {
         <Route
           path="/signin"
           element={
-            isAuthenticated && signInApproved && !isPasswordRecovery ? (
+            new URLSearchParams(location.hash.slice(1)).has("review_invite") ? (
+              <ReviewInvitation
+                tokenHash={new URLSearchParams(location.hash.slice(1)).get("review_invite") ?? ""}
+                returnTo={signInReturnTo}
+              />
+            ) : isAuthenticated && signInApproved && !isPasswordRecovery ? (
               <AuthenticatedSignInTransition complete={handleSignInSuccess} />
             ) : (
               <Login
@@ -388,7 +389,7 @@ function ApplicationRoutes() {
             <AnimatePresence mode="wait">
               {currentPage === "demo" && !isAuthenticated && (
                 <motion.div key="demo" {...pageTransition}>
-                  <PublicCopilotExperience />
+                  <PublicCopilotExperience preserveWorkspaceDestination />
                 </motion.div>
               )}
               {currentPage === "signin" && (

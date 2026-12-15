@@ -42,6 +42,9 @@ interface ImportResult {
   skipped: number;
   failed: number;
   errors: string[];
+  stopped?: boolean;
+  unconfirmed?: number;
+  unsent?: number;
 }
 
 const CRITICALITIES = new Set(["critical", "high", "medium", "low"]);
@@ -137,34 +140,33 @@ export function CSVImportWizard({
     let successCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
+    let remaining = 0;
+    let pending = 0;
 
     try {
-      const ctx = await getOrgContext();
       const rows = parseRows(await file.text());
       if (rows.length === 0) {
-        setResult({
-          success: 0,
-          skipped: 0,
-          failed: 0,
-          errors: ["The file needs a header row and at least one asset."],
-        });
-        return;
+        throw new Error("The file needs a header row and at least one asset.");
       }
-
-      // Existing names, fetched once. Matching by name within the organization
-      // is the same identity rule commit_history_import applies, so the two
-      // import paths cannot disagree about which assets already exist.
-      const { data: existingRows, error: existingErr } = await supabase
-        .from("assets")
-        .select("name")
-        .eq("organization_id", ctx.organizationId);
-      if (existingErr) throw new Error(existingErr.message);
-      const existing = new Set(
-        (existingRows ?? []).map((r) => (r.name as string).toLowerCase()),
-      );
+      remaining = rows.length;
+      const ctx = await getOrgContext();
+      const existing = new Set<string>();
+      let lastId = "";
+      while (true) {
+        let lookup = supabase.from("assets").select("id,name")
+          .eq("organization_id", ctx.organizationId).order("id").limit(500);
+        if (lastId) lookup = lookup.gt("id", lastId);
+        const { data, error } = await lookup;
+        if (error) throw new Error(error.message);
+        if (!data?.length) break;
+        for (const asset of data) existing.add(asset.name.toLowerCase());
+        lastId = data[data.length - 1].id;
+        if (data.length < 500) break;
+      }
       const seenInFile = new Set<string>();
 
       const toInsert: Record<string, string | null>[] = [];
+      const positions: number[] = [];
       rows.forEach((row, i) => {
         const line = i + 2; // 1-based, after the header
         if (!row.name) {
@@ -191,6 +193,7 @@ export function CSVImportWizard({
           return;
         }
         seenInFile.add(key);
+        positions.push(line);
         toInsert.push({
           organization_id: ctx.organizationId,
           name: row.name,
@@ -205,11 +208,18 @@ export function CSVImportWizard({
         });
       });
 
+      remaining = toInsert.length;
       for (let i = 0; i < toInsert.length; i += 100) {
         const chunk = toInsert.slice(i, i + 100);
-        const { error } = await supabase.from("assets").insert(chunk);
+        remaining -= chunk.length;
+        pending = chunk.length;
+        const { error, status } = await supabase.from("assets").insert(chunk);
+        if (error && (!status || status === 408 || status >= 500)) {
+          throw new Error("The server did not confirm the last batch. Check the register before retrying.");
+        }
+        pending = 0;
         if (error) {
-          errors.push(`Rows ${i + 2}–${i + 1 + chunk.length}: ${error.message}`);
+          errors.push(`CSV records ${positions.slice(i, i + chunk.length).join(", ")}: ${error.message}`);
           failedCount += chunk.length;
         } else {
           successCount += chunk.length;
@@ -225,10 +235,13 @@ export function CSVImportWizard({
     } catch (error) {
       console.error("Import error:", error);
       setResult({
-        success: 0,
-        skipped: 0,
-        failed: 0,
-        errors: [error instanceof Error ? error.message : "Failed to process CSV file"],
+        success: successCount,
+        skipped: skippedCount,
+        failed: failedCount,
+        stopped: true,
+        unconfirmed: pending,
+        unsent: remaining,
+        errors: [...errors, error instanceof Error ? error.message : "Failed to process CSV file"],
       });
     } finally {
       setImporting(false);
@@ -506,13 +519,13 @@ export function CSVImportWizard({
             <div className="space-y-6">
               <div
                 className={`p-6 rounded-xl border-2 ${
-                  result.failed === 0
+                  !result.stopped && result.failed === 0
                     ? "bg-green-50 border-green-200"
                     : "bg-yellow-50 border-yellow-200"
                 }`}
               >
                 <div className="flex items-center space-x-3 mb-4">
-                  {result.failed === 0 ? (
+                  {!result.stopped && result.failed === 0 ? (
                     <CheckCircle2 className="w-8 h-8 text-green-600" />
                   ) : (
                     <AlertCircle className="w-8 h-8 text-yellow-600" />
@@ -520,27 +533,29 @@ export function CSVImportWizard({
                   <div>
                     <h3
                       className={`text-xl font-bold ${
-                        result.failed === 0
+                        !result.stopped && result.failed === 0
                           ? "text-green-900"
                           : "text-yellow-900"
                       }`}
                     >
                       Import{" "}
-                      {result.failed === 0
+                      {result.stopped ? "Stopped" : result.failed === 0
                         ? "Complete!"
                         : "Completed with Errors"}
                     </h3>
                     <p
                       className={`text-sm ${
-                        result.failed === 0
+                        !result.stopped && result.failed === 0
                           ? "text-green-700"
                           : "text-yellow-700"
                       }`}
                     >
-                      {result.success} assets imported
+                      {result.success} {result.success === 1 ? "asset" : "assets"} imported
                       {result.skipped > 0 &&
                         `, ${result.skipped} skipped as already existing`}
                       {result.failed > 0 && `, ${result.failed} failed`}
+                      {!!result.unconfirmed && `, ${result.unconfirmed} unconfirmed`}
+                      {!!result.unsent && `, ${result.unsent} not sent`}
                     </p>
                   </div>
                 </div>

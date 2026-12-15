@@ -1,4 +1,8 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { activateDisposableAuthenticator } from "./fixtures/journey-authenticator";
+import { createDisposableReviewAdministrator, readReviewerLink } from "./fixtures/reviewer-inbox";
+import { ADMIN, assertLocalBackend, signIn } from "./fixtures/journey-auth";
 
 /**
  * First Decision Journey (#575) — the 24-step acceptance contract in
@@ -10,12 +14,10 @@ import { test, expect, type Browser, type BrowserContext, type Page } from "@pla
  * data, engineering limits or invented value. This witness does not replace the
  * two mandatory human acceptance runs on the deployed commit.
  *
- * Steps that need a capability this local stack cannot honestly provide are
- * declared with test.fixme and the reason, so the gap stays visible.
+ * The protected reviewer and email flow uses a separate local account and the disposable inbox.
  */
 
 const DEMO = { email: "demo@syncai.ca", password: "Demo123!@#" }; // reliability_engineer
-const ADMIN = { email: "admin@syncai.ca", password: "Admin123!@#", name: "Avery Cole" }; // admin, same tenant
 const FOREIGN = { email: "fdj-foreign@syncai.ca", password: "Journey123!@#" }; // admin, other tenant (CI fixture)
 
 const QUESTION = "Synthetic journey: should the next pump inspection move earlier given the latest field note?";
@@ -24,22 +26,9 @@ const SECOND_EVIDENCE = "Synthetic second note recorded after the stale-write re
 const EXPECTED = "Synthetic expected result: inspection completed and finding recorded";
 const ACTUAL = "Synthetic measured result: inspection completed, finding recorded by the verification owner";
 
+// The recipient test opens a single-use sign-in link. Keep it out of replay artifacts.
+test.use({ trace: "off", screenshot: "off", video: "off" });
 test.describe.configure({ mode: "serial" });
-
-function assertLocalBackend() {
-  const backend = new URL(process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321");
-  expect(["localhost", "127.0.0.1", "[::1]"]).toContain(backend.hostname);
-}
-
-async function signIn(page: Page, who: { email: string; password: string }, navigate = true) {
-  if (navigate && !new URL(page.url()).pathname.startsWith("/signin")) await page.goto("/signin");
-  const email = page.getByRole("textbox", { name: /work email/i });
-  await expect(email).toBeVisible({ timeout: 20_000 });
-  await email.fill(who.email);
-  await page.locator('input[type="password"]').fill(who.password);
-  await page.getByRole("button", { name: /access syncai/i }).click();
-  await expect(page).not.toHaveURL(/\/signin/, { timeout: 30_000 });
-}
 
 async function openCase(page: Page, caseId: string) {
   await page.goto(`/get-started?case=${caseId}&industry=mining&view=evaluation`);
@@ -63,6 +52,7 @@ async function contextFor(browser: Browser, page?: Page): Promise<BrowserContext
 }
 
 let caseId = "";
+let reviewPath = "";
 
 test("first decision journey: anonymous question to approved, verified, resumable case", async ({ page, browser }) => {
   test.setTimeout(240_000);
@@ -221,6 +211,41 @@ test("first decision journey: anonymous question to approved, verified, resumabl
     await expect(provenance).toContainText("· indexed · cleared");
     await expect(provenance.getByTestId("spine-provenance-access").first()).toContainText("no one outside it can");
     await expect(provenance).not.toContainText("quarantined");
+    await provenance.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+    await expect(provenance.getByRole("status")).toHaveText("This source has no controlled revision in your workspace.");
+  });
+
+  await test.step("15 — register the cited upload for an installed component and verify its pending review", async () => {
+    const provenance = page.getByTestId("spine-provenance");
+    const [control] = await Promise.all([
+      page.context().waitForEvent("page"),
+      provenance.getByRole("link", { name: "Open this source in document control" }).click(),
+    ]);
+    try {
+      const form = control.getByRole("region", { name: "Controlled technical documents" });
+      await expect(form.getByLabel("Cleared upload")).not.toHaveValue("");
+      await form.getByLabel("Document number").fill(`FDJ-${caseId}`);
+      await form.getByLabel("Revision", { exact: true }).fill("A");
+      await form.locator('[name="applicability"]').fill("Applies to the named journey test pump coupling only.");
+      await form.getByLabel("Control basis").fill("Synthetic installation record for independent review of this exact upload.");
+      await form.getByLabel("Registered equipment scope").selectOption("component");
+      await form.getByLabel("Search by name or asset tag").fill("FDJ-P-17");
+      const options = form.getByLabel("Matching equipment");
+      await expect(options.getByRole("option", { name: /Journey test coupling/ })).toBeAttached();
+      await options.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
+      await form.getByRole("button", { name: "Register for independent review" }).click();
+      await expect(form.getByRole("status").filter({ hasText: "under independent review" })).toContainText(`FDJ-${caseId} revision A`);
+      const handoff = form.getByRole("link", { name: `Review link for FDJ-${caseId} revision A` });
+      await expect(handoff).toBeVisible();
+      reviewPath = (await handoff.getAttribute("href")) ?? "";
+      expect(reviewPath).toMatch(/^\/knowledge\?source=.+&revision=/);
+      await expect(form.getByRole("button", { name: "Mark revision effective" })).toHaveCount(0);
+    } finally {
+      await control.close();
+    }
+    await provenance.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+    await expect(provenance).toContainText(`FDJ-${caseId} · Revision A · under review`);
+    await expect(provenance).toContainText("Component · Journey test coupling");
     await page.getByTestId("spine-provenance-toggle").click();
   });
 
@@ -366,21 +391,74 @@ test("21 negative — another tenant cannot open the case", async ({ browser }) 
   const foreign = await foreignContext.newPage();
   try {
     await signIn(foreign, FOREIGN);
+    const lookup = foreign.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === "GET"
+        && url.pathname === "/rest/v1/cowork_workspaces"
+        && url.searchParams.get("id") === `eq.${caseId}`;
+    });
     await foreign.goto(`/get-started?case=${caseId}&industry=mining&view=evaluation`);
-    await expect(foreign.getByText(QUESTION, { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    const response = await lookup;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual([]);
+    await expect(foreign.getByText(QUESTION, { exact: true })).toHaveCount(0);
     await expect(foreign.getByText(MANUAL_EVIDENCE)).toHaveCount(0);
   } finally {
     await foreignContext.close();
   }
 });
 
-// Declared gaps: these steps are part of the contract but this local witness
-// cannot honestly exercise them yet. Each stays visible until it is covered.
-test.fixme("15 — approved source mappings for the selected site, asset and component", () => {
-  // Needs a governed source mapping for a selected site/asset/component in the
-  // demo tenant; no mapping fixture exists for the journey yet.
-});
-test.fixme("20 — invitation submitted, delivered, accepted and active states (refusal paths are witnessed above)", () => {
-  // Sending requires an AAL2 administrator session and a mail provider; the
-  // local stack has neither, and delivery must not be simulated.
+test.describe("independent review and workspace invitation", () => {
+  test("15 and 20 — a second reviewer approves the installation and sends the case to a new viewer", async ({ browser, page }) => {
+    test.setTimeout(120_000);
+    assertLocalBackend();
+    test.skip(process.env.GITHUB_ACTIONS !== "true", "requires the disposable Auth service and email inbox");
+    expect(caseId).toBeTruthy();
+    expect(reviewPath).toBeTruthy();
+    const email = "reviewer-" + randomUUID() + "@example.invalid";
+    const reviewerContext = await contextFor(browser);
+    try {
+      const reviewer = await reviewerContext.newPage();
+      const identity = await createDisposableReviewAdministrator();
+      await signIn(reviewer, identity);
+      await activateDisposableAuthenticator(reviewer);
+      await reviewer.goto(reviewPath);
+      const register = reviewer.getByRole("region", { name: "Controlled technical documents" });
+      await expect(register).toContainText(`FDJ-${caseId} · rev A`);
+      await expect(register).toContainText("Component · Journey test coupling");
+      await register.getByPlaceholder("Independent review basis (minimum 20 characters)").fill(
+        "Independent synthetic review of the cited revision and its registered coupling installation."
+      );
+      await register.getByRole("button", { name: "Mark revision effective" }).click();
+      await expect(register.getByRole("status").filter({ hasText: "now has controlled standing" })).toContainText(`FDJ-${caseId} revision A`);
+      await openCase(reviewer, caseId);
+      await reviewer.getByTestId("spine-provenance-toggle").click();
+      const source = reviewer.getByTestId("spine-provenance");
+      await source.getByRole("button", { name: "Check revision and equipment applicability" }).click();
+      await expect(source).toContainText(`FDJ-${caseId} · Revision A · effective`);
+      await source.getByLabel("Registered equipment scope").selectOption("component");
+      await source.getByLabel("Search by name or asset tag").fill("FDJ-P-17");
+      const matches = source.getByLabel("Matching equipment");
+      await matches.selectOption({ label: "Journey test site / Journey test pump / FDJ-P-17 / Journey test coupling" });
+      await expect(source).toContainText("The approved revision matches the selected equipment scope.");
+      await reviewer.getByLabel("Reviewer’s work email").fill(email);
+      await reviewer.getByRole("button", { name: "Send secure workspace invitation" }).click();
+      await expect(reviewer.getByTestId("spine-invite-status")).toContainText(email + " · submitted");
+    } finally {
+      await reviewerContext.close();
+    }
+    let href: string | null = null;
+    await expect.poll(async () => {
+      href = await readReviewerLink(email);
+      return Boolean(href);
+    }).toBe(true);
+    await page.goto(href!);
+    await page.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(page.getByTestId("decision-case-spine")).toBeVisible({ timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get("case")).toBe(caseId);
+    await expect(page.getByTestId("spine-proof-body")).toContainText(EXPECTED);
+    await page.getByTestId("spine-refresh-invite").click();
+    await expect(page.getByTestId("spine-invite-status")).toContainText(email + " · active");
+    await expect(page.getByTestId("spine-required-person-approval")).toHaveCount(0);
+  });
 });

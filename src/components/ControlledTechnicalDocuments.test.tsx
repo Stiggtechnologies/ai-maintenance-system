@@ -84,6 +84,13 @@ describe("ControlledTechnicalDocuments", () => {
     ]);
   });
 
+  it("selects the exact cited upload and hides unrelated revisions", async () => {
+    render(<ControlledTechnicalDocuments currentUserId="independent-reviewer" canControl canReview sourceId="drawing-22-a" />);
+    await screen.findByRole("option", { name: /Pump arrangement drawing/ });
+    expect(screen.getByLabelText("Cleared upload")).toHaveValue("doc-new");
+    expect(screen.queryByText("PID-100 · rev B")).toBeNull();
+  });
+
   it("registers a cleared upload for independent review without authority", async () => {
     vi.mocked(registerControlledDocument).mockResolvedValue({
       documentId: "doc-new",
@@ -93,7 +100,7 @@ describe("ControlledTechnicalDocuments", () => {
       engineeringAuthority: false,
       operationalAuthorization: false,
     });
-    render(<ControlledTechnicalDocuments canControl canReview />);
+    render(<ControlledTechnicalDocuments currentUserId="independent-reviewer" canControl canReview />);
     await screen.findByText("PID-100 · rev B");
     fireEvent.change(screen.getByLabelText("Cleared upload"), {
       target: { value: "doc-new" },
@@ -131,6 +138,22 @@ describe("ControlledTechnicalDocuments", () => {
     );
   });
 
+  it("gives the registering controller a review link for their colleague", async () => {
+    render(<ControlledTechnicalDocuments currentUserId="engineer-1" canControl canReview />);
+    const link = await screen.findByRole("link", { name: "Review link for PID-100 revision B" });
+    expect(link).toHaveAttribute("href", "/knowledge?source=pid-100-b&revision=doc-review#controlled-documents-title");
+    expect(screen.queryByRole("button", { name: "Mark revision effective" })).toBeNull();
+    expect(screen.queryByPlaceholderText(/Independent review basis/)).toBeNull();
+  });
+
+  it("never substitutes another revision when a review link is stale", async () => {
+    render(<ControlledTechnicalDocuments currentUserId="independent-reviewer" canControl canReview
+      sourceId="pid-100-b" revisionId="unavailable" />);
+    await screen.findByText("The requested revision is unavailable in this workspace.");
+    expect(screen.queryByRole("button", { name: "Mark revision effective" })).toBeNull();
+    expect(screen.queryByLabelText("Cleared upload")).toBeNull();
+  });
+
   it("requires and records an independent AAL2 review basis", async () => {
     vi.mocked(reviewControlledDocument).mockResolvedValue({
       documentId: "doc-review",
@@ -140,7 +163,7 @@ describe("ControlledTechnicalDocuments", () => {
       engineeringAuthority: false,
       operationalAuthorization: false,
     });
-    render(<ControlledTechnicalDocuments canControl={false} canReview />);
+    render(<ControlledTechnicalDocuments currentUserId="independent-reviewer" canControl={false} canReview />);
     await screen.findByText("PID-100 · rev B");
     fireEvent.change(
       screen.getByPlaceholderText(

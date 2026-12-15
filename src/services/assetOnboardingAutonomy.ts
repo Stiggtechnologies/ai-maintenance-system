@@ -62,12 +62,14 @@ export interface OnboardingAssetOverview {
     id: string;
     name: string;
     tag: string | null;
+    asset_tag?: string | null;
     asset_class: string | null;
     criticality: string | null;
   };
 }
 
 export interface GoliveReadiness {
+  workflow_checks?: Record<string, OnboardingItemStatus> | null;
   required: number;
   satisfied: number;
   ready: boolean;
@@ -93,15 +95,24 @@ export interface OnboardingSection {
 export async function getOnboardingOverview(): Promise<
   OnboardingAssetOverview[]
 > {
-  const { data, error } = await supabase
-    .from("asset_onboarding_state")
-    .select(
-      "asset_id, status, completion_pct, human_required_count, approved_by_label, approved_at, updated_at, asset:assets(id,name,tag,asset_class,criticality)",
-    )
-    .order("completion_pct", { ascending: false })
-    .returns<OnboardingAssetOverview[]>();
-  if (error) fail("Could not load onboarding overview", error);
-  return data ?? [];
+  const entries: OnboardingAssetOverview[] = [];
+  let after: string | undefined;
+  for (;;) {
+    let query = supabase
+      .from("asset_onboarding_state")
+      .select(
+        "asset_id, status, completion_pct, human_required_count, approved_by_label, approved_at, updated_at, asset:assets(id,name,tag,asset_tag,asset_class,criticality)",
+      )
+      .order("asset_id")
+      .limit(500);
+    if (after) query = query.gt("asset_id", after);
+    const { data, error } = await query.returns<OnboardingAssetOverview[]>();
+    if (error) fail("Could not load onboarding overview", error);
+    if (!data?.length) break;
+    entries.push(...data);
+    after = data[data.length - 1].asset_id;
+  }
+  return entries.sort((a, b) => b.completion_pct - a.completion_pct);
 }
 
 export async function getOnboardingChecklist(
@@ -125,7 +136,12 @@ export async function getGoliveReadiness(
     p_asset_id: assetId,
   });
   if (error) fail("Could not check go-live readiness", error);
-  return data as GoliveReadiness;
+  const result = data as (GoliveReadiness & { error?: string }) | null;
+  if (result?.error) fail("Could not check go-live readiness", { message: result.error });
+  if (!result || typeof result.ready !== "boolean" || !Array.isArray(result.missing)) {
+    fail("Go-live readiness is unavailable", null);
+  }
+  return result;
 }
 
 /* -------------------------------------------------------------------------- */

@@ -35,10 +35,13 @@ describe("public auth page state", () => {
     expect(pageAfterWorkspaceAuthorization("app", false)).toBe("demo");
   });
 
+  it("keeps the original signup continuation after confirmation signs in another tab", () => {
+    expect(pageAfterWorkspaceAuthorization("signup", true)).toBe("signup");
+  });
+
   it.each<AuthPage>([
     "demo",
     "signin",
-    "signup",
     "enterprise",
     "security",
     "privacy",

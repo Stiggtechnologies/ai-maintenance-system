@@ -29,6 +29,8 @@ export function pageAfterWorkspaceAuthorization(
   currentPage: AuthPage,
   workspaceAuthorized: boolean,
 ): AuthPage {
-  if (workspaceAuthorized) return "app";
+  // A confirmation opened in another tab can sign in this tab as well.
+  // Keep the signup continuation mounted so its original draft can be saved.
+  if (workspaceAuthorized) return currentPage === "signup" ? "signup" : "app";
   return currentPage === "app" ? "demo" : currentPage;
 }

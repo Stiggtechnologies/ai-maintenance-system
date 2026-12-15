@@ -428,6 +428,23 @@ describe("decisionCaseService", () => {
     },
   );
 
+  it.each([true, false])("uses the saved reply to this request in a shared workspace (generated %s)", async (generated) => {
+    const [seed] = createSeedDecisionCases();
+    const persisted = { ...seed, id: "0fef8f5b-8d79-4d43-8b83-4bde12345678" };
+    const row = {
+      id: "this-reply", workspace_id: persisted.id, organization_id: "tenant",
+      message: generated ? "Inspection history for this question." : "Analysis unavailable.",
+      role: "agent", agent: "Reliability Engineering", confidence: null, created_at: "2026-12-12",
+    };
+    vi.mocked(sendCoworkMessage).mockResolvedValue({ row, generated });
+    vi.mocked(getCoworkMessages).mockResolvedValue([{ ...row, id: "other-reply", message: "Another user's answer" }]);
+    const reply = await askDecisionCase(persisted, "Which failure mechanisms should we test first, and why?");
+    expect(reply.message.id).toBe(row.id);
+    expect(reply.message.text).toBe(row.message);
+    expect(reply.source).toBe(generated ? "live" : "deterministic");
+    expect(getCoworkMessages).not.toHaveBeenCalled();
+  });
+
   it("answers from the active case's canonical calculations", async () => {
     const [pump, compressor] = createSeedDecisionCases();
 
@@ -578,6 +595,23 @@ describe("decisionCaseService", () => {
     expect(reply.scope).toBe("provisional_new_subject");
     expect(reply.message.meta).toContain("DC-1048 unchanged");
     expect(reply.message.text).not.toContain("5 failures in 9 months");
+  });
+
+  it("keeps a source request on the new equipment after a customer switches subjects", async () => {
+    const [pump] = createSeedDecisionCases();
+    runPublicAgentMock.mockResolvedValue({
+      status: "success", response: "The fan has no supplied records.", knowledgeBaseUsed: false, citations: [],
+    });
+    const first = await askDecisionCase(pump, "Different asset: North Station fan", { publicMode: true });
+    pump.messages.push({ ...first.message, questionScope: first.scope });
+    const followUp = await askDecisionCase(pump, "Show the exact source records.", { publicMode: true });
+    expect(followUp.scope).toBe("provisional_new_subject");
+    expect(followUp.source).toBe("live");
+    expect(runPublicAgentMock).toHaveBeenCalledTimes(2);
+    const original = await askDecisionCase(pump, "Back to the original case. Show the exact source records.", { publicMode: true });
+    expect(original.scope).toBe("active_case");
+    expect(original.source).toBe("deterministic");
+    expect(original.message.text).toContain("5 failures in 9 months");
   });
 
   it("never substitutes the active case when new-subject live analysis fails", async () => {

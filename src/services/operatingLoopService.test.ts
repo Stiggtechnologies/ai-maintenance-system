@@ -14,6 +14,8 @@ const state: {
   rpcCalls: [],
 };
 
+const replyTransport = vi.hoisted(() => ({ invoke: vi.fn(), single: vi.fn() }));
+
 function resolveFor(table: string) {
   return state.byTable[table] ?? state.result;
 }
@@ -38,6 +40,7 @@ vi.mock("../lib/supabase", () => {
     });
     // getOrgContext calls `.maybeSingle().returns<T>()` — maybeSingle must
     // stay chainable, and the await lands on `then`.
+    builder.single = replyTransport.single;
     builder.maybeSingle = vi.fn(() => builder);
     builder.then = (resolve: (v: unknown) => unknown) =>
       resolve(resolveFor(table));
@@ -45,6 +48,7 @@ vi.mock("../lib/supabase", () => {
   };
   return {
     supabase: {
+      functions: { invoke: replyTransport.invoke },
       auth: {
         getUser: vi.fn().mockResolvedValue({ data: { user: { id: "u1" } } }),
       },
@@ -60,6 +64,7 @@ vi.mock("../lib/supabase", () => {
 import {
   approveRecommendation,
   clearOrgContextCache,
+  sendCoworkMessage,
   getAssets,
   getMissionControl,
   getRecommendationContractPosture,
@@ -106,6 +111,40 @@ describe("operatingLoopService", () => {
     state.rpcCalls = [];
     clearOrgContextCache();
     vi.mocked(supabase.rpc).mockClear();
+  });
+
+  describe("saving a workspace reply", () => {
+    beforeEach(() => {
+      state.byTable.user_profiles = { data: { organization_id: "org-1" }, error: null };
+      replyTransport.invoke.mockReset();
+      replyTransport.single.mockReset();
+    });
+
+    it("saves the whole answer and returns the receipt from that insert", async () => {
+      const answer = "Evidence details. ".repeat(300) + "Final review required.";
+      replyTransport.invoke.mockResolvedValue({ data: { success: true, response: answer }, error: null });
+      replyTransport.single.mockResolvedValue({ data: { id: "saved-reply", message: answer }, error: null });
+      const result = await sendCoworkMessage("case-a", "Review evidence", "What should we verify?");
+      expect(state.inserts.map((entry) => entry.payload.role)).toEqual(["user", "agent"]);
+      expect(state.inserts[1].payload).toMatchObject({ workspace_id: "case-a", message: answer, confidence: null });
+      expect(result).toEqual({ generated: true, row: { id: "saved-reply", message: answer } });
+    });
+
+    it("reports an unconfirmed save even when the provider produced an answer", async () => {
+      replyTransport.invoke.mockResolvedValue({ data: { response: "An answer" }, error: null });
+      replyTransport.single.mockResolvedValue({ data: null, error: { message: "save failed" } });
+      await expect(sendCoworkMessage("case-a", "Review equipment", "Which record?"))
+        .rejects.toThrow("Could not confirm the saved workspace reply");
+    });
+
+    it("records an availability notice when the provider returns an empty answer", async () => {
+      replyTransport.invoke.mockResolvedValue({ data: { response: " " }, error: null });
+      replyTransport.single.mockResolvedValue({ data: { id: "saved-notice" }, error: null });
+      const result = await sendCoworkMessage("case-a", "Review equipment", "Which record?");
+      expect(result.generated).toBe(false);
+      expect(state.inserts[1].payload.message).toContain("your message is saved");
+      expect(state.inserts[1].payload.confidence).toBeNull();
+    });
   });
 
   it("returns an empty array when a table has no rows (graceful empty)", async () => {

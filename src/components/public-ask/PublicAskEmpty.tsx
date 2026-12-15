@@ -45,6 +45,7 @@ type PublicAskEmptyProps = {
   attachmentState?: ReactNode;
   onSelectIntent: (intent: PublicAskIntent) => void;
   search?: string;
+  workspaceSignInHref?: string;
 };
 
 export function PublicAskEmpty({
@@ -52,6 +53,7 @@ export function PublicAskEmpty({
   attachmentInputs,
   attachmentState,
   onSelectIntent,
+  workspaceSignInHref,
   search = typeof window === "undefined" ? "" : window.location.search,
 }: PublicAskEmptyProps) {
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -225,7 +227,7 @@ export function PublicAskEmpty({
           </a>
           <a
             className="bolt-capability-card is-action"
-            href={`/signin?returnTo=${encodeURIComponent(publicJourneyPath("/", search))}`}
+            href={workspaceSignInHref ?? `/signin?returnTo=${encodeURIComponent(publicJourneyPath("/", search))}`}
           >
             <span className="bolt-capability-icon">
               <LogIn size={15} />
@@ -347,7 +349,7 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
     "idle",
   );
-  const [error, setError] = useState("");
+  const submission = useRef<{ fields: string; key: string } | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLElement>(null);
 
@@ -361,8 +363,11 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
     const form = new FormData(event.currentTarget);
     if (String(form.get("website") ?? "")) return;
     setStatus("sending");
-    setError("");
     try {
+      const fields = JSON.stringify(Array.from(form.entries()));
+      if (submission.current?.fields !== fields) {
+        submission.current = { fields, key: crypto.randomUUID() };
+      }
       await submitPilotIntake({
         name: String(form.get("name") ?? ""),
         email: String(form.get("email") ?? ""),
@@ -379,15 +384,10 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
         commercialModel:
           "Reliability Intelligence Assessment - Standard - US$35,000",
         notes: "Submitted from the public SyncAI product experience.",
-      });
+      }, submission.current.key);
       setStatus("sent");
-    } catch (caught) {
+    } catch {
       setStatus("error");
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Your request could not be sent.",
-      );
     }
   }
 
@@ -424,6 +424,7 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
               Your request is in SyncAI’s assessment queue. A person will review
               the context and follow up using the work email you provided.
             </p>
+            <a className="bolt-primary-cta" href="https://syncai.ca/contact#book">Arrange a meeting with Orville</a>
             <button
               type="button"
               className="bolt-primary-cta"
@@ -511,7 +512,9 @@ function AssessmentIntake({ onClose }: { onClose: () => void }) {
               </label>
               {status === "error" ? (
                 <p className="bolt-form-error" role="alert">
-                  {error}
+                  We couldn’t confirm receipt. Your answers are still here.
+                  To check your request,{" "}
+                  <a href="mailto:oadavis@syncai.ca?subject=SyncAI%20assessment%20request">email Orville Davis</a>.
                 </p>
               ) : null}
               <div className="bolt-form-submit">

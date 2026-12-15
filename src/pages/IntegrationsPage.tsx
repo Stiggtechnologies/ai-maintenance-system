@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ConnectorHealth } from "../components/ConnectorHealth";
 import {
   Plug,
@@ -55,6 +55,12 @@ export function IntegrationsPage() {
     "connectors",
   );
   const [reviewRunId, setReviewRunId] = useState<string | null>(null);
+
+  const onboardingAsset = new URLSearchParams(window.location.search).get("onboardingAsset");
+  const historianSection = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (onboardingAsset && !loading) historianSection.current?.focus();
+  }, [onboardingAsset, loading]);
 
   useEffect(() => {
     loadData();
@@ -387,7 +393,15 @@ export function IntegrationsPage() {
         </div>
       )}
 
-      <PlantHistorianConnectorSetup onConfigured={loadData} />
+      <div ref={historianSection} tabIndex={-1} aria-label="Plant historian connection">
+        {onboardingAsset && (
+          <a className="mb-3 inline-block text-sm text-teal-300 underline"
+            href={"/onboarding?asset=" + encodeURIComponent(onboardingAsset)}>
+            Return to this asset’s onboarding checklist
+          </a>
+        )}
+        <PlantHistorianConnectorSetup onConfigured={loadData} />
+      </div>
       <AzureIotOperationsConnectorSetup onConfigured={loadData} />
       <CmmsReadConnectorSetup onConfigured={loadData} />
       <P6ScheduleReadConnectorSetup onConfigured={loadData} />

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
+import { DecisionSourceApplicability } from "../components/DecisionSourceApplicability";
 import { useOptionalAuth } from "../components/AuthProvider";
 import { stageDecisionCaseHandoff } from "../lib/decision-case";
 import type { DecisionCase, DecisionIndustryId } from "../lib/decision-case";
@@ -191,6 +192,10 @@ export function DecisionCaseSpine({
   const [selectedAuthorityId, setSelectedAuthorityId] = useState("");
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [approvalReason, setApprovalReason] = useState("");
+  const [reviewerDraft, setReviewerDraft] = useState<{ caseId: string; email: string } | null>(null);
+  const reviewerEmail = reviewerDraft?.caseId === decisionCase.id
+    ? reviewerDraft.email
+    : decisionCase.requiredPerson?.email ?? "";
   const [inviteBusy, setInviteBusy] = useState(false);
   const [selectedEvidenceFile, setSelectedEvidenceFile] = useState<File | null>(
     null,
@@ -589,16 +594,18 @@ export function DecisionCaseSpine({
     setInviteBusy(true);
     setError(null);
     try {
-      const recipient = decisionCase.requiredPerson;
-      if (!recipient?.email) {
+      const email = reviewerEmail.trim();
+      if (!email) {
         throw new Error(
-          "Record a tenant authority-directory person with a work email before sending.",
+          "Enter the reviewer’s work email before sending.",
         );
       }
       const receipt = await sendDecisionCaseInvitation({
         decisionCaseId: decisionCase.id,
-        name: recipient.name,
-        email: recipient.email,
+        name: decisionCase.requiredPerson?.email?.toLowerCase() === email.toLowerCase()
+          ? decisionCase.requiredPerson.name
+          : "",
+        email,
       });
       setDecisionCase(applyInvitationDelivery(decisionCase, receipt));
     } catch (caught) {
@@ -869,6 +876,18 @@ export function DecisionCaseSpine({
         <p className="mt-3 text-xs leading-relaxed text-amber-100/90">
           {lineage.honesty}
         </p>
+        {decisionCase.evidence
+          .filter((item) => item.persistence === "embedded" && item.finding)
+          .map((item) => (
+            <details key={item.id} className="mt-3 text-xs text-slate-200">
+              <summary className="cursor-pointer">
+                Review supplied excerpt · {item.title}
+              </summary>
+              <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-[#080c10] p-3">
+                {item.finding}
+              </pre>
+            </details>
+          ))}
       </section>
 
       <section
@@ -996,6 +1015,9 @@ export function DecisionCaseSpine({
             placeholder="Paste notes, a CSV excerpt, or review extracted file text before adding it."
             className="mt-3 w-full rounded-xl border border-white/10 bg-[#080c10] px-3 py-2 text-sm text-white"
           />
+          {evidenceBody.trim().length > 5000 && (
+            <p role="status">The case will retain the first 5,000 characters of this excerpt.</p>
+          )}
           <button
             type="button"
             data-testid="spine-add-evidence"
@@ -1147,6 +1169,12 @@ export function DecisionCaseSpine({
                     >
                       Access · {cite.accessScope}
                     </p>
+                    {auth?.user && cite.governedSourceId && (
+                      <DecisionSourceApplicability
+                        key={JSON.stringify([auth.user.id, cite.governedSourceId, decisionCase.id])}
+                        sourceId={cite.governedSourceId}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1544,20 +1572,34 @@ export function DecisionCaseSpine({
           This binds a real tenant profile to the case. It does not send or
           claim an email or workspace invitation.
         </p>
-        <button
-          type="button"
-          data-testid="spine-send-invite"
-          disabled={
-            inviteBusy ||
-            !canSendWorkspaceInvite ||
-            !decisionCase.requiredPerson?.email ||
-            !isPersistedDecisionCase(decisionCase.id)
-          }
-          className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
-          onClick={() => void sendInvite()}
-        >
-          {inviteBusy ? "Working…" : "Send secure workspace invitation"}
-        </button>
+        <form onSubmit={(event) => { event.preventDefault(); void sendInvite(); }}>
+          {canSendWorkspaceInvite && (
+            <label className="mt-3 block text-xs text-slate-300">
+              Reviewer’s work email
+              <input
+                type="email"
+                maxLength={320}
+                value={reviewerEmail}
+                placeholder="name@company.com"
+                onChange={(event) => setReviewerDraft({ caseId: decisionCase.id, email: event.target.value })}
+                className="mt-1 w-full rounded-lg border border-white/10 bg-[#080c10] px-3 py-2 text-sm text-white"
+              />
+            </label>
+          )}
+          <button
+            type="submit"
+            data-testid="spine-send-invite"
+            disabled={
+              inviteBusy ||
+              !canSendWorkspaceInvite ||
+              !reviewerEmail.trim() ||
+              !isPersistedDecisionCase(decisionCase.id)
+            }
+            className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
+          >
+            {inviteBusy ? "Working…" : "Send secure workspace invitation"}
+          </button>
+        </form>
         <button
           type="button"
           data-testid="spine-refresh-invite"
@@ -1578,7 +1620,7 @@ export function DecisionCaseSpine({
             className="mt-3 rounded-xl border border-white/10 px-3 py-2"
           >
             <p className="text-xs font-semibold text-white">
-              Status · {decisionCase.invitation.status.replaceAll("_", " ")}
+              {decisionCase.invitation.email} · {decisionCase.invitation.status.replaceAll("_", " ")}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-300">
               {decisionCase.invitation.detail}

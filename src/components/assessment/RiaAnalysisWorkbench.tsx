@@ -598,7 +598,7 @@ export function RiaAnalysisWorkbench({
             <TextArea label="Decision boundary" value={findingBoundary} onChange={setFindingBoundary} placeholder="What this evidence does and does not justify" required />
             <div className="grid gap-4 md:grid-cols-2">
               <Select label="Evidence source" value={findingSourceId} onChange={setFindingSourceId}><option value="">No evidence attached yet</option>{sources.map((source) => <option key={source.id} value={source.id}>{source.file_name} · {source.category}</option>)}</Select>
-              <Input label="Record reference" value={findingRecordRef} onChange={setFindingRecordRef} placeholder="WO 4411–4478 / rows 12,19,55" />
+              <Input label="Record reference" value={findingRecordRef} onChange={setFindingRecordRef} placeholder="Exact ID such as WO-201, or a range for manual review" />
             </div>
             <TextArea label="Evidence note" value={findingEvidenceNote} onChange={setFindingEvidenceNote} />
             <TextArea label="Provenance" value={findingProvenance} onChange={setFindingProvenance} placeholder="How the cited records were extracted / mapped" />

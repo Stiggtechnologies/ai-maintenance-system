@@ -19,6 +19,7 @@
  * reason. The distinction is the specification's, and it is why the readiness
  * shown to a customer cannot be produced by an upload.
  */
+import { assetNameOrTagFilter } from "../lib/asset-register-search";
 import { supabase } from "../lib/supabase";
 import { parseCSV, profileColumns } from "../lib/fleet-import";
 
@@ -188,6 +189,43 @@ function normaliseHeader(header: string): string {
     .replace(/[\s-]+/g, "_");
 }
 
+export function findCitedRecords(
+  text: string,
+  category: "work_orders" | "pm_plans",
+  reference: string,
+) {
+  const grid = parseCSV(text);
+  const headers = (grid[0] ?? []).map(normaliseHeader);
+  const fields = REQUIRED_FIELDS[category];
+  const id = fields[0];
+  const target = reference.trim();
+  if (!target || !headers.includes(id))
+    throw new Error(`An exact ${id} and a matching identifier column are required.`);
+  const columns = headers.flatMap((name, index) => {
+    if (!fields.includes(name)) return [];
+    if (headers.indexOf(name) !== index)
+      throw new Error(`Multiple columns match ${name}. Check the original export.`);
+    return [{ name, index }];
+  });
+  const idIndex = headers.indexOf(id);
+  const matches = [];
+  let count = 0;
+  for (let row = 1; row < grid.length; row++) {
+    const cells = grid[row];
+    if (cells[idIndex]?.trim() !== target) continue;
+    if (cells.length !== headers.length)
+      throw new Error("A matching record has misaligned fields. Check the original export.");
+    count++;
+    if (count <= 10) {
+      matches.push({
+        row,
+        values: columns.map(({ name, index }) => ({ name, value: cells[index] })),
+      });
+    }
+  }
+  return { count, matches };
+}
+
 const DATE_LIKE = /^(\d{4})-(\d{2})-(\d{2})/;
 
 function toISODate(value: string): string | null {
@@ -223,7 +261,7 @@ export interface SourceProfile {
   columns: Record<string, unknown>;
 }
 
-/** sha-256 of the file, computed in the browser. Null where unavailable. */
+/** SHA-256 of decoded CSV text, as recorded by browser profiling. */
 export async function fingerprint(text: string): Promise<string | null> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return null;
@@ -252,7 +290,8 @@ export async function profileFile(
   const grid = parseCSV(text);
   const headers = (grid[0] ?? []).map((h) => h.trim());
   const rows = grid.slice(1);
-  const profiles = profileColumns(headers, rows);
+  // Coverage and exception counts use the entire export as their denominator.
+  const profiles = profileColumns(headers, rows, rows.length);
   const normalised = headers.map(normaliseHeader);
 
   const required = REQUIRED_FIELDS[datasetKey] ?? [];
@@ -529,20 +568,29 @@ export async function upsertAlias(
  * RLS scopes it; this function does not filter by org and must not, because a
  * browser-side org filter is a suggestion.
  */
-export async function loadCanonicalAssets(): Promise<
-  Array<{ id: string; name: string; tag: string | null }>
-> {
-  const { data, error } = await supabase
-    .from("assets")
-    .select("id,name,tag")
+export const ASSET_PAGE_SIZE = 100;
+
+export async function loadCanonicalAssets(search = "", page = 0) {
+  let query = supabase.from("assets").select("id,name,tag,asset_tag");
+  const term = search.trim();
+  if (term) {
+    query = query.or(assetNameOrTagFilter(term));
+  }
+  const start = page * ASSET_PAGE_SIZE;
+  const { data, error } = await query
     .order("name")
-    .limit(500);
+    .order("id")
+    .range(start, start + ASSET_PAGE_SIZE);
   if (error) throw new Error(error.message);
-  return (data ?? []) as Array<{
-    id: string;
-    name: string;
-    tag: string | null;
-  }>;
+  const rows = data ?? [];
+  return {
+    assets: rows.slice(0, ASSET_PAGE_SIZE).map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      tag: row.asset_tag || row.tag || null,
+    })),
+    hasMore: rows.length > ASSET_PAGE_SIZE,
+  };
 }
 
 /**
@@ -631,4 +679,41 @@ export async function uploadSource(
         error instanceof Error ? error.message : "Profiling failed.",
     };
   }
+}
+
+/** Retrieve the original export using the reviewer's authenticated storage session. */
+export async function downloadCitedExport(
+  source: DataRoomSource,
+  organizationId: string,
+  assessmentId: string,
+): Promise<Blob> {
+  const [org, assessment, filename, ...extra] = source.object_path.split("/");
+  if (
+    source.deleted_at ||
+    !source.raw_retained ||
+    org !== organizationId ||
+    assessment !== assessmentId ||
+    !filename ||
+    extra.length > 0
+  ) {
+    throw new Error("The original export is unavailable for this assessment.");
+  }
+  const { data, error } = await supabase.storage
+    .from("ria-source-files")
+    .download(source.object_path);
+  if (error || !data)
+    throw new Error("Could not retrieve the cited export for this account.");
+  const expected = source.content_sha256?.toLowerCase();
+  if (expected && /^[0-9a-f]{64}$/.test(expected)) {
+    const actual = await fingerprint(await data.text());
+    if (!actual)
+      throw new Error(
+        "Could not verify the cited export’s content fingerprint.",
+      );
+    if (actual !== expected)
+      throw new Error(
+        "The cited export differs from its recorded content fingerprint.",
+      );
+  }
+  return data;
 }

@@ -150,6 +150,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies for database integration checks
+        run: npm ci --no-audit --no-fund
+
       - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
         with:
           version: 2.84.2
@@ -759,6 +767,12 @@ jobs:
           supabase stop --all --no-backup || true
           docker system df
 
+      - name: Configure the disposable invitation service for the browser origin
+        run: |
+          echo 'ALLOWED_ORIGIN=http://localhost:5173' >> supabase/functions/.env
+          # Exercise real enrollment and verification only in this disposable Auth stack.
+          sed -i '/^\[auth\.mfa\.totp\]/,/^\[/ { s/^enroll_enabled = false$/enroll_enabled = true/; s/^verify_enabled = false$/verify_enabled = true/; }' supabase/config.toml
+
       - name: Start local Supabase (fresh migration chain + demo data)
         run: bash scripts/ci-start-supabase.sh /tmp/e2e-supabase-start.log /tmp/e2e-supabase-diagnostics.txt
 
@@ -839,13 +853,23 @@ jobs:
             psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f scripts/tests/asset-service-level-browser-fixture.sql
 
-      - name: First Decision Journey browser fixture (one foreign-tenant identity only)
+      - name: First Decision Journey browser fixture (foreign-tenant identity and named equipment)
         run: |
           set -euo pipefail
           test "${GITHUB_ACTIONS:-}" = true
           PGOPTIONS='-c app.ci_first_decision_browser_fixture=github_actions_only' PGPASSWORD=postgres \
             psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f scripts/tests/first-decision-journey-browser-fixture.sql
+
+      - name: Stage synthetic assets for final signoff
+        run: |
+          test "${GITHUB_ACTIONS:-}" = true
+          PGOPTIONS='-c app.ci_asset_signoff_fixture=disposable_local_only' PGPASSWORD=postgres \
+            psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f scripts/tests/asset-signoff-browser-fixture.sql
+
+      - name: Fleet onboarding and asset signoff
+        run: npx playwright test tests/e2e/asset-fleet-onboarding.spec.ts --output=test-results-fleet
 
       - name: Golden-path E2E (login → evidence → scenarios → approve → verify)
         run: npx playwright test tests/e2e/golden-path.spec.ts tests/e2e/material-commercial-thread.spec.ts tests/e2e/project-fracas.spec.ts tests/e2e/time-synchronization-assurance.spec.ts tests/e2e/sync-context.spec.ts tests/e2e/covariate-survival.spec.ts tests/e2e/asset-service-level-governance.spec.ts tests/e2e/first-decision-journey.spec.ts
@@ -855,7 +879,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: playwright-artifacts
-          path: test-results/
+          path: |
+            test-results/
+            test-results-fleet/
           retention-days: 7
 
       - name: Stop Supabase

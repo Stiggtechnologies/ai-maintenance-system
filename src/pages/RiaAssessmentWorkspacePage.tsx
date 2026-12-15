@@ -19,6 +19,7 @@ import {
   loadRiaWorkspace,
   publishRiaFinding,
   type RiaWorkspaceData,
+  type RiaFindingEvidence,
 } from "../services/riaAssessment";
 import { DataRoom } from "../components/assessment/DataRoom";
 import { BrandWordmark } from "../components/BrandWordmark";
@@ -82,6 +83,7 @@ export function RiaAssessmentWorkspacePage() {
   const [workspace, setWorkspace] = useState<RiaWorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [citation, setCitation] = useState<RiaFindingEvidence | null>(null);
   const [tab, setTab] = useState<Tab>("home");
 
   const refresh = async (ctx = context) => {
@@ -203,9 +205,6 @@ export function RiaAssessmentWorkspacePage() {
       </main>
     );
 
-  const openEvidence = () => {
-    setTab("data");
-  };
   const signOut = async () => {
     await platformService.signOut();
     window.location.assign("/workspace");
@@ -266,7 +265,10 @@ export function RiaAssessmentWorkspacePage() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    setCitation(null);
+                    setTab(item.id);
+                  }}
                   className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm ${tab === item.id ? "bg-teal-300/10 text-teal-200" : "text-slate-400 hover:bg-white/[0.03] hover:text-white"}`}
                 >
                   <Icon size={16} />
@@ -365,6 +367,7 @@ export function RiaAssessmentWorkspacePage() {
 
           {tab === "data" && (
             <DataRoom
+              citation={citation}
               assessmentId={workspace.assessment.id}
               organizationId={context.organization_id}
             />
@@ -422,7 +425,10 @@ export function RiaAssessmentWorkspacePage() {
                             return (
                               <button
                                 key={link.id}
-                                onClick={() => openEvidence()}
+                                onClick={() => {
+                                  setCitation(link);
+                                  setTab("data");
+                                }}
                                 className="rounded-md border border-teal-300/20 bg-teal-300/5 px-3 py-1.5 text-left text-xs text-teal-200"
                               >
                                 {s?.file_name ||

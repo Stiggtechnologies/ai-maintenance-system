@@ -11,15 +11,30 @@ PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERR
 begin;
 
 -- Synthetic-only acceptance fixture. Everything rolls back.
-insert into public.organizations (id, name, industry)
-values ('8a000000-0000-4000-8000-000000000001', 'Northstar Aggregate — Synthetic RIA Lifecycle', 'mining')
-on conflict (id) do nothing;
+-- Exercise the same auth.users insert trigger used by public evaluation signup.
+insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+values (
+  '8a000000-0000-4000-8000-000000000012', 'authenticated', 'authenticated',
+  'ria-engineer@example.invalid', '{"provider":"email","providers":["email"]}',
+  '{"company":"Northstar Aggregate — Synthetic RIA Lifecycle","industry":"mining","requested_role":"reliability","self_signup":"true","workspace_kind":"evaluation"}',
+  now(), now()
+);
+do $$
+declare v_org uuid;
+begin
+  select o.id into strict v_org from public.user_profiles p
+  join public.organizations o on o.id = p.organization_id
+  where p.id = '8a000000-0000-4000-8000-000000000012'
+    and p.role = 'reliability_engineer'
+    and o.name = 'Northstar Aggregate — Synthetic RIA Lifecycle'
+    and o.industry = 'mining';
+  perform set_config('syncai.ria_smoke_customer_org', v_org::text, true);
+end $$;
 
 insert into public.user_profiles (id, organization_id, email, full_name, role)
 values
   ('8a000000-0000-4000-8000-000000000010', '11111111-1111-1111-1111-111111111111', 'ria-platform-admin@example.invalid', 'RIA Platform Admin', 'ai_admin'),
-  ('8a000000-0000-4000-8000-000000000011', '11111111-1111-1111-1111-111111111111', 'ria-tenant-admin@example.invalid', 'RIA Tenant Admin', 'admin'),
-  ('8a000000-0000-4000-8000-000000000012', '8a000000-0000-4000-8000-000000000001', 'ria-engineer@example.invalid', 'RIA Synthetic Engineer', 'reliability_engineer')
+  ('8a000000-0000-4000-8000-000000000011', '11111111-1111-1111-1111-111111111111', 'ria-tenant-admin@example.invalid', 'RIA Tenant Admin', 'admin')
 on conflict (id) do update
 set organization_id = excluded.organization_id,
     role = excluded.role,
@@ -52,7 +67,7 @@ declare v_count integer;
 begin
   select count(*) into v_count
   from public.list_ria_activation_organizations()
-  where id = '8a000000-0000-4000-8000-000000000001';
+  where id = current_setting('syncai.ria_smoke_customer_org')::uuid;
   if v_count <> 1 then
     raise exception 'RIA lifecycle smoke: ai_admin cannot resolve target organization';
   end if;
@@ -60,7 +75,7 @@ end $$;
 
 select public.activate_ria_from_intake(
   '8a000000-0000-4000-8000-000000000020',
-  '8a000000-0000-4000-8000-000000000001',
+  current_setting('syncai.ria_smoke_customer_org')::uuid,
   'Primary crushing train A — 36 months',
   current_date + 49,
   'SOW-SYNTHETIC-2026-001'
@@ -74,7 +89,7 @@ declare v_again uuid;
 begin
   v_again := public.activate_ria_from_intake(
     '8a000000-0000-4000-8000-000000000020',
-    '8a000000-0000-4000-8000-000000000001',
+    current_setting('syncai.ria_smoke_customer_org')::uuid,
     'Primary crushing train A — 36 months',
     current_date + 49,
     'SOW-SYNTHETIC-2026-001'
@@ -96,7 +111,7 @@ begin
   begin
     perform public.activate_ria_from_intake(
       '8a000000-0000-4000-8000-000000000020',
-      '8a000000-0000-4000-8000-000000000001',
+      current_setting('syncai.ria_smoke_customer_org')::uuid,
       'Should be refused', null, 'PO-SHOULD-NOT-LAND'
     );
     raise exception 'RIA lifecycle smoke: cross-tenant tenant-admin activation was admitted';
@@ -121,9 +136,9 @@ insert into public.ria_data_sources (
   mime_type, status, quality_grade, notes, uploaded_by
 ) values (
   :'assessment_id'::uuid,
-  '8a000000-0000-4000-8000-000000000001',
+  current_setting('syncai.ria_smoke_customer_org')::uuid,
   'work_orders', 'northstar_work_orders_synthetic.csv',
-  '8a000000-0000-4000-8000-000000000001/' || :'assessment_id' || '/northstar_work_orders_synthetic.csv',
+  current_setting('syncai.ria_smoke_customer_org') || '/' || :'assessment_id' || '/northstar_work_orders_synthetic.csv',
   'text/csv', 'profiled', 'partial', 'Synthetic acceptance evidence only',
   '8a000000-0000-4000-8000-000000000012'
 ) returning id as source_id

@@ -205,7 +205,7 @@ describe("AuthConfirm", () => {
     const app = readFileSync("src/App.tsx", "utf8");
     const client = readFileSync("src/lib/supabase.ts", "utf8");
     expect(app).toContain('path="/auth/confirm"');
-    expect(client).toContain('url.pathname !== "/auth/confirm"');
-    expect(client).toContain('url.pathname !== "/auth/callback/azure"');
+    expect(client).toContain('window.location.pathname !== "/auth/confirm"');
+    expect(client).toContain('window.location.pathname !== "/auth/callback/azure"');
   });
 });

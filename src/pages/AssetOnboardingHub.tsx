@@ -6,6 +6,7 @@
  * found nor deduced to the human-in-the-loop queue on this page. Go-live is
  * gated on the Section-21 minimum data set plus explicit SME approval.
  */
+import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { FleetHistoryImport } from "../components/FleetHistoryImport";
 import { ScopingAnalysis } from "../components/ScopingAnalysis";
@@ -153,16 +154,17 @@ function GapForm({ item, onSubmit }: GapFormProps) {
 
 export function AssetOnboardingHub() {
   const overview = useAsyncData(getOnboardingOverview);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [assetSearch, setAssetSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(30);
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get("asset");
+  const selected = requestedId
+    ? overview.data?.find(entry => entry.asset_id === requestedId)
+    : overview.data?.[0];
+  const selectedId = selected?.asset_id ?? null;
   const [openSections, setOpenSections] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!selectedId && overview.data && overview.data.length > 0) {
-      setSelectedId(overview.data[0].asset_id);
-    }
-  }, [overview.data, selectedId]);
 
   const checklist = useAsyncData(
     () =>
@@ -170,7 +172,9 @@ export function AssetOnboardingHub() {
     [selectedId],
   );
   const readiness = useAsyncData(
-    () => (selectedId ? getGoliveReadiness(selectedId) : Promise.resolve(null)),
+    async () => selectedId
+      ? { assetId: selectedId, result: await getGoliveReadiness(selectedId) }
+      : null,
     [selectedId],
   );
 
@@ -180,15 +184,26 @@ export function AssetOnboardingHub() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const selected =
-    overview.data?.find((o) => o.asset_id === selectedId) ?? null;
-  const sections = useMemo(
-    () => groupChecklistBySection(checklist.data ?? []),
-    [checklist.data],
-  );
+  const selectedReadiness = readiness.data && readiness.data.assetId === selectedId && !readiness.error
+    ? readiness.data.result
+    : null;
+  const selectedItems = useMemo(() => (checklist.data ?? [])
+    .filter(item => item.asset_id === selectedId)
+    .map(item => {
+      const status = selectedReadiness?.workflow_checks?.[item.requirement_key];
+      if (status !== "auto_filled" && status !== "pending") return item;
+      const closed = item.requirement_key === "s13_wo_integration_verified";
+      const value = status === "pending"
+        ? (closed ? "Record closeout of the work order linked to a reviewed alert."
+          : "Link a reviewed alert to a work order for this asset.")
+        : (closed ? "The reviewed alert links to a completed work order with a recorded closeout."
+          : "The reviewed alert links to a work order for this asset.");
+      return { ...item, status: status === "pending" && isItemHumanQueue(item.status) ? item.status : status, value };
+    }), [checklist.data, selectedId, selectedReadiness]);
+  const sections = useMemo(() => groupChecklistBySection(selectedItems), [selectedItems]);
   const humanQueue = useMemo(
-    () => (checklist.data ?? []).filter((i) => isItemHumanQueue(i.status)),
-    [checklist.data],
+    () => selectedItems.filter(item => isItemHumanQueue(item.status)),
+    [selectedItems],
   );
 
   const refreshAll = () => {
@@ -240,6 +255,7 @@ export function AssetOnboardingHub() {
     summary: string,
     notApplicable: boolean,
   ) => {
+    if (item.asset_id !== selectedId) return;
     try {
       const result = await provideOnboardingItem(item.id, summary, {
         notApplicable,
@@ -254,7 +270,7 @@ export function AssetOnboardingHub() {
   };
 
   const handleApprove = async () => {
-    if (!selectedId) return;
+    if (!selectedId || !selectedReadiness?.ready || readiness.loading) return;
     setBusy("approve");
     try {
       const result = await approveAssetGolive(selectedId);
@@ -284,11 +300,16 @@ export function AssetOnboardingHub() {
     return (
       <div className="space-y-6 p-6" data-testid="onboarding-hub">
         <EmptyState message="No assets in onboarding yet — add an asset to the register and it will onboard itself automatically, or import a fleet's history below." />
+        <Link to="/assets" className="inline-block text-teal-300 underline">Open asset register</Link>
         <ScopingAnalysis />
         <FleetHistoryImport />
       </div>
     );
 
+  const search = assetSearch.trim().toLowerCase();
+  const matchingAssets = overview.data!.filter(({ asset }) =>
+    [asset.name, asset.asset_tag, asset.tag].some(value => value?.toLowerCase().includes(search)),
+  );
   const liveCount = overview.data!.filter((o) => o.status === "live").length;
   const avgCompletion = Math.round(
     overview.data!.reduce((sum, o) => sum + o.completion_pct, 0) /
@@ -362,10 +383,26 @@ export function AssetOnboardingHub() {
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         {/* Asset list */}
         <div className="space-y-2" data-testid="onboarding-asset-list">
-          {overview.data!.map((entry) => (
+          <input
+            type="search"
+            aria-label="Find onboarding asset by name or tag"
+            placeholder="Find asset by name or tag"
+            value={assetSearch}
+            onChange={(event) => {
+              setAssetSearch(event.target.value);
+              setVisibleCount(30);
+            }}
+            className="w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-white"
+          />
+          {matchingAssets.length === 0 && <p role="status">No matching assets.</p>}
+          {matchingAssets.slice(0, visibleCount).map((entry) => (
             <button
               key={entry.asset_id}
-              onClick={() => setSelectedId(entry.asset_id)}
+              onClick={() => setParams(previous => {
+                const updated = new URLSearchParams(previous);
+                updated.set("asset", entry.asset_id);
+                return updated;
+              })}
               aria-pressed={entry.asset_id === selectedId}
               className={`w-full rounded-xl border p-4 text-left transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-300 ${
                 entry.asset_id === selectedId
@@ -388,7 +425,7 @@ export function AssetOnboardingHub() {
                 )}
               </div>
               <p className="text-xs text-slate-400">
-                {entry.asset.tag} · {entry.asset.asset_class}
+                {entry.asset.asset_tag || entry.asset.tag} · {entry.asset.asset_class}
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <div
@@ -410,9 +447,17 @@ export function AssetOnboardingHub() {
               </div>
             </button>
           ))}
+          {matchingAssets.length > visibleCount && (
+            <button onClick={() => setVisibleCount(count => count + 30)} className="text-sm text-signal-cyan">
+              Show more assets
+            </button>
+          )}
         </div>
 
         {/* Detail */}
+        {requestedId && !selected && (
+          <p role="status">This asset has no onboarding checklist in this workspace. Select an asset from the list.</p>
+        )}
         {selected && (
           <div className="space-y-4">
             {/* Go-live gate */}
@@ -443,9 +488,9 @@ export function AssetOnboardingHub() {
                   {selected.status !== "live" && (
                     <button
                       onClick={() => void handleApprove()}
-                      disabled={busy !== null || !readiness.data?.ready}
+                      disabled={busy !== null || readiness.loading || !selectedReadiness?.ready}
                       title={
-                        readiness.data?.ready
+                        selectedReadiness?.ready
                           ? "Approve this asset for live SyncAI monitoring"
                           : "Complete the required items below first"
                       }
@@ -466,22 +511,24 @@ export function AssetOnboardingHub() {
               {selected.status === "live" ? (
                 <p className="mt-3 flex items-center gap-2 text-sm text-teal-300">
                   <CheckCircle2 className="h-4 w-4" aria-hidden />
-                  Live on SyncAI monitoring — approved by{" "}
+                  Asset go-live approved by{" "}
                   {selected.approved_by_label}
                   {selected.approved_at
                     ? ` on ${new Date(selected.approved_at).toLocaleDateString()}`
                     : ""}
                 </p>
-              ) : readiness.data ? (
+              ) : readiness.error ? (
+                <ErrorState message={readiness.error} onRetry={readiness.refetch} />
+              ) : selectedReadiness ? (
                 <div className="mt-3">
                   <p className="text-sm text-slate-300">
-                    {readiness.data.satisfied} of {readiness.data.required}{" "}
+                    {selectedReadiness.satisfied} of {selectedReadiness.required}{" "}
                     go-live requirements satisfied
-                    {readiness.data.ready ? " — ready for SME approval." : "."}
+                    {selectedReadiness.ready ? " — ready for SME approval." : "."}
                   </p>
-                  {readiness.data.missing.length > 0 && (
+                  {selectedReadiness.missing.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {readiness.data.missing.map((m) => (
+                      {selectedReadiness.missing.map((m) => (
                         <span
                           key={m.key}
                           className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300"
@@ -490,6 +537,12 @@ export function AssetOnboardingHub() {
                         </span>
                       ))}
                     </div>
+                  )}
+                  {selectedReadiness.missing.some(item => item.key === "s11_sensor_tags_mapped") && (
+                    <Link className="mt-3 inline-block text-sm text-teal-300 underline"
+                      to={"/integrations?onboardingAsset=" + encodeURIComponent(selected.asset_id)}>
+                      View plant historian connection
+                    </Link>
                   )}
                 </div>
               ) : null}
@@ -525,6 +578,8 @@ export function AssetOnboardingHub() {
             {/* Checklist by section */}
             {checklist.loading ? (
               <LoadingState label="Loading checklist" />
+            ) : checklist.error ? (
+              <ErrorState message={checklist.error} onRetry={checklist.refetch} />
             ) : (
               <div className="space-y-2" data-testid="onboarding-checklist">
                 {sections.map((section) => {

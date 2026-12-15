@@ -1,3 +1,4 @@
+import { askDecisionCase } from "../services/decisionCaseService";
 import { readFileSync } from "node:fs";
 import {
   fireEvent,
@@ -485,6 +486,45 @@ describe("DecisionCaseWorkspacePage — Bolt first paint", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
     const composer = screen.getByPlaceholderText("What is missing or wrong?");
     expect(composer).toBeTruthy();
+  });
+
+  it.each([false, true])("sends the selected file scope through the public composer (full=%s)", async (full) => {
+    renderWorkspace();
+    const csv = ["order,asset", ...Array.from({ length: 9 }, (_, i) => `WO-${i + 1},P-101`)].join("\n");
+    fireEvent.change(screen.getByLabelText("Choose a data file"), {
+      target: { files: [new File([csv], "orders.csv", { type: "text/csv" })] },
+    });
+    const choice = await screen.findByRole("checkbox", { name: "Send the full extract" });
+    expect(choice).not.toBeChecked();
+    if (full) fireEvent.click(choice);
+    fireEvent.change(screen.getByPlaceholderText(ASK_PLACEHOLDER), {
+      target: { value: "Which orders should we review?" },
+    });
+    fireEvent.click(screen.getByTitle("Send message"));
+    await screen.findByText("The evidence plan is the highest-value governed next action.");
+    const call = vi.mocked(askDecisionCase).mock.lastCall;
+    expect(call?.[2]).toMatchObject({ publicMode: true });
+    expect(call?.[1]).toContain("Which orders should we review?");
+    if (full) {
+      expect(call?.[1]).toContain(csv);
+    } else {
+      expect(call?.[1]).toContain("First 5 rows");
+      expect(call?.[1]).not.toContain("WO-6");
+    }
+  });
+
+  it("retains oversized pasted evidence for editing before sending", async () => {
+    renderWorkspace();
+    const composer = screen.getByPlaceholderText(ASK_PLACEHOLDER);
+    const evidence = "WO-101,inspection\n".repeat(150);
+    fireEvent.change(composer, { target: { value: evidence } });
+    fireEvent.click(screen.getByTitle("Send message"));
+    expect(await screen.findByText(/characters over the limit/)).toBeVisible();
+    expect(composer).toHaveValue(evidence);
+    fireEvent.change(composer, { target: { value: "Review WO-101 inspection." } });
+    fireEvent.click(screen.getByTitle("Send message"));
+    expect(await screen.findByText("The evidence plan is the highest-value governed next action.")).toBeVisible();
+    expect(screen.queryByText(/characters over the limit/)).toBeNull();
   });
 
   it("keeps conversation central and generates a reply", async () => {

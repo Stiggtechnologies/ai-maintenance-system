@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BrandWordmark } from "./BrandWordmark";
 import { useOptionalAuth } from "./AuthProvider";
 import { hasWorkspaceMembership } from "../lib/auth";
+import { safeAuthReturnTo } from "../lib/auth-return";
 import { publicDecisionJourneyPaths } from "../lib/public-journey-context";
 import {
   TALK_TO_US_HREF,
@@ -58,6 +59,11 @@ export function PublicJourneyHeader({
     window.location.origin,
     window.location.pathname,
   );
+  const returnPath = safeAuthReturnTo(new URLSearchParams(search).get("returnTo"), window.location.origin);
+  const requestedPage = new URL(returnPath, window.location.origin).pathname;
+  const signupDestination = requestedPage === "/onboarding" || requestedPage === "/assets" || requestedPage.startsWith("/assets/")
+    ? returnPath
+    : destinations.firstDecision;
   const leaveAssistant = (event: { preventDefault: () => void }) => {
     if (!unsavedQuestionWarning) return;
     if (!window.confirm(unsavedQuestionWarning)) event.preventDefault();
@@ -80,7 +86,7 @@ export function PublicJourneyHeader({
         <a href={destinations.firstDecision}>First decision</a>
         {showCreate ? (
           <a
-            href={`/?view=signup&returnTo=${encodeURIComponent(destinations.firstDecision)}`}
+            href={`/?view=signup&returnTo=${encodeURIComponent(signupDestination)}`}
           >
             Create a workspace
           </a>

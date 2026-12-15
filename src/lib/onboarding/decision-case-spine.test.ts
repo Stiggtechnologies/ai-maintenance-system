@@ -505,6 +505,14 @@ describe("P1 Decision Case trust", () => {
     ).toThrow(/date or left blank/i);
   });
 
+  it("keeps the last work order in an embedded file excerpt", () => {
+    const body = "WO-201: synthetic completed repair\n".repeat(25) + "WO-208: changed seals";
+    const built = buildSpineDecisionCase({ question, intent: "solve" });
+    const next = attachSpineEvidence(built, "work_history", "upload_file", body);
+    expect(next.evidence[0].finding).toBe(body);
+    expect(next.evidence[0].summary.length).toBeLessThan(body.length);
+  });
+
   it("cites only evidence already on the case", () => {
     const built = buildSpineDecisionCase({ question, intent: "solve" });
     expect(provenanceFromCase(built).cites).toEqual([]);
@@ -814,6 +822,8 @@ describe("provenance cites (journey step 14)", () => {
     const cites = provenanceFromCase(both).cites;
     const g = cites.find((c) => c.sourceSystem === "SyncAI governed document intake")!;
     const m = cites.find((c) => c.sourceSystem !== "SyncAI governed document intake")!;
+    expect(g.governedSourceId).toBe("decision-case-test-inspection");
+    expect(m.governedSourceId).toBeUndefined();
     expect(g.revision).toContain("Knowledge source decision-case-test-inspection · indexed · cleared");
     expect(g.revision).toContain("No document revision or equipment configuration was recorded");
     expect(g.accessScope).toContain("only within your organization");

@@ -48,6 +48,12 @@ export interface ControlledDocument {
   applicability: string;
   effectiveAt: string | null;
   reviewDueAt: string | null;
+  componentId?: string | null;
+  siteName?: string | null;
+  assetName?: string | null;
+  assetTag?: string | null;
+  componentName?: string | null;
+  installationMatches?: boolean | null;
   assetId: string | null;
   siteId: string | null;
   standardWorkId: number | null;
@@ -79,6 +85,7 @@ export interface RegisterControlledDocumentInput {
   applicability: string;
   basis: string;
   reviewDueAt?: string | null;
+  componentId?: string | null;
   assetId?: string | null;
   siteId?: string | null;
   standardWorkId?: number | null;
@@ -128,6 +135,7 @@ export async function registerControlledDocument(
       applicability: input.applicability.trim(),
       basis: input.basis.trim(),
       reviewDueAt: input.reviewDueAt || null,
+      componentId: input.componentId?.trim() || null,
       assetId: input.assetId?.trim() || null,
       siteId: input.siteId?.trim() || null,
       standardWorkId: input.standardWorkId ?? null,
@@ -155,5 +163,22 @@ export async function reviewControlledDocument(input: {
     p_document_id: input.documentId,
     p_decision: input.decision,
     p_basis: input.basis.trim(),
+  });
+}
+
+export type DocumentScopeKind = "site" | "asset" | "component";
+
+export interface DocumentScopeMatch {
+  id: string;
+  label: string;
+  site_id: string | null;
+  asset_id: string | null;
+  component_id: string | null;
+}
+
+export function searchDocumentScope(kind: DocumentScopeKind, query: string) {
+  return callRpc<DocumentScopeMatch[]>("search_controlled_document_scope", {
+    p_kind: kind,
+    p_query: query.trim(),
   });
 }

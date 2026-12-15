@@ -82,6 +82,24 @@ const rawContext = {
 };
 
 describe("decision-case-chat prompt contract", () => {
+  it("includes the final work order in an active-case analysis request", () => {
+    const finding = "WO-201: completed repair\n".repeat(36) + "WO-208: changed seals";
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      evidence: [{ title: "Work history", finding }],
+    })!;
+    expect(buildReliabilityEngineerRequest(context, "Review these orders").query).toContain(finding);
+  });
+
+  it("bounds the total finding text and labels cut excerpts", () => {
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      evidence: Array.from({ length: 10 }, () => ({ finding: "x".repeat(6000) })),
+    })!;
+    expect(context.evidence.every(row => row.finding.endsWith("[Excerpt truncated]"))).toBe(true);
+    expect(context.evidence.reduce((sum,row) => sum + row.finding.length, 0)).toBe(7000);
+  });
+
   it("stays within the database allowance ceiling", () => {
     expect(PUBLIC_DECISION_CASE_DAILY_LIMIT).toBe(10);
     expect(PUBLIC_DECISION_CASE_DAILY_LIMIT).toBeLessThanOrEqual(10);
@@ -156,6 +174,25 @@ describe("decision-case-chat prompt contract", () => {
     expect(prompts.userContent).not.toContain("4 / 5 x 100");
     expect(prompts.userContent).not.toContain("WO-3812");
     expect(prompts.systemPrompt).toContain("Do not transfer evidence");
+  });
+
+  it("keeps an explicitly named new subject separate from earlier provisional assets", () => {
+    const context = parsePublicDecisionCaseContext({
+      ...rawContext,
+      questionScope: "provisional_new_subject",
+      recentMessages: [
+        { role: "user", text: "Onboard a truck at West Yard" },
+        { role: "assistant", text: "West Yard inspection history" },
+        { role: "user", text: "New subject: East Plant pump vibration" },
+        { role: "assistant", text: "Check the measurement location at East Plant" },
+      ],
+    })!;
+    const followUp = buildReliabilityEngineerRequest(context, "Which reading comes first?");
+    expect(followUp.query).toContain("East Plant pump vibration");
+    expect(followUp.query).not.toContain("West Yard");
+    const fresh = buildReliabilityEngineerRequest(context, "Different asset: North Station fan");
+    expect(fresh.query).toContain("North Station fan");
+    expect(fresh.query).not.toMatch(/West Yard|East Plant/);
   });
 
   it("delegates a subject change to the existing Reliability Engineer with intent intact", () => {

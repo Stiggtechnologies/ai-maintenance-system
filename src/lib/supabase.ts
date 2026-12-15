@@ -40,9 +40,10 @@ export const supabase = createClient(
       // there with a single-use token_hash, and the page verifies only after
       // a button press so a scanner that fetches the URL does not consume it.
       flowType: "pkce",
-      detectSessionInUrl: (url) =>
-        url.pathname !== "/auth/callback/azure" &&
-        url.pathname !== "/auth/confirm",
+      detectSessionInUrl:
+        typeof window !== "undefined" &&
+        window.location.pathname !== "/auth/callback/azure" &&
+        window.location.pathname !== "/auth/confirm",
       experimental: { appendPkceFlowIdToRedirects: true },
     },
     global: { fetch: fetchWithTimeout },

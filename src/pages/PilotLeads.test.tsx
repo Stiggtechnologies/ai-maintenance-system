@@ -17,7 +17,7 @@ const listRiaActivationOrganizations = vi.fn();
 const activateRiaFromIntake = vi.fn();
 
 vi.mock("../services/pilotIntake", () => ({
-  listPilotIntakeRequests: () => listPilotIntakeRequests(),
+  listPilotIntakeRequests: (...args: unknown[]) => listPilotIntakeRequests(...args),
   markPilotLeadResponded: (id: string) => markPilotLeadResponded(id),
   listRiaActivationOrganizations: () => listRiaActivationOrganizations(),
   activateRiaFromIntake: (input: unknown) => activateRiaFromIntake(input),
@@ -92,6 +92,40 @@ describe("PilotLeads", () => {
     expect(
       await screen.findByText(/No Reliability Intelligence Assessment leads yet/i),
     ).toBeTruthy();
+  });
+
+  it("pages through alert issues and restarts after a response", async () => {
+    const rows = Array.from({length:51},(_,i)=>({...lead,id:String(i),name:"Client "+i}));
+    listPilotIntakeRequests.mockResolvedValueOnce([])
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([{...rows[50],notification_status:"failed"}])
+      .mockResolvedValueOnce(rows.slice(0,50));
+    renderPage();
+    await screen.findByText(/No Reliability Intelligence Assessment leads yet/i);
+    fireEvent.click(screen.getByRole("button",{name:"Awaiting response with notification issues"}));
+    await screen.findByText("Client 49");
+    expect(screen.queryByText("Client 50")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Next page"}));
+    await screen.findByText("Client 50");
+    expect(listPilotIntakeRequests).toHaveBeenLastCalledWith(51,{view:"notification",offset:50});
+    fireEvent.click(screen.getByRole("button",{name:/mark answered/i}));
+    await screen.findByText("Client 0");
+    expect(markPilotLeadResponded).toHaveBeenCalledWith("50");
+    expect(listPilotIntakeRequests).toHaveBeenLastCalledWith(51,{view:"notification",offset:0});
+    expect(screen.getByRole("button",{name:"Next page"}).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("keeps recent requests reachable if the response view fails", async () => {
+    listPilotIntakeRequests.mockResolvedValueOnce([lead])
+      .mockRejectedValueOnce(new Error("Response tracking is unavailable"))
+      .mockResolvedValueOnce([lead]);
+    renderPage();
+    await screen.findByText("Dana Ops");
+    fireEvent.click(screen.getByRole("button",{name:"Awaiting response"}));
+    await screen.findByText(/Response tracking is unavailable/);
+    expect(screen.queryByText("Dana Ops")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Recent leads"}));
+    await screen.findByText("Dana Ops");
   });
 
   it("states the current RIA offer rather than the retired 48-hour value proof", async () => {

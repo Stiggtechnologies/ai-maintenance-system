@@ -410,7 +410,7 @@ async function bounded<T>(operation: Promise<T>, label: string): Promise<T> {
   }
 }
 
-function holdActualResponse(page: Page, name: string, section?: string) {
+function holdActualResponse(page: Page, name: string, section?: string, assetPageCursor?: string) {
   let release!: () => void;
   let finish!: () => void;
   let announce!: (result: { route: Route; value: Json; request: Json }) => void;
@@ -451,6 +451,7 @@ function holdActualResponse(page: Page, name: string, section?: string) {
       // boundary. A malformed request must not strand either promise.
       if (
         (section && request.p_section !== section) ||
+        (assetPageCursor !== undefined && request.p_asset_id !== assetPageCursor) ||
         (section &&
           ["history", "evidence"].includes(section) &&
           request.p_asset_id !== ASSET)
@@ -1040,10 +1041,28 @@ test("bounded U2 real-browser governance, standing, recovery and observed-contex
     await actualAuthTransition(page);
     await openAsset(page, 6, "DRAFT");
 
+    // Hold the actual page carrying the old tenant's equipment, even when
+    // onboarding a fleet pushed that equipment beyond the first 500 rows.
+    let assetCursor: string | undefined;
+    for (;;) {
+      const projection = await rpc(page, "get_asset_service_level_editor", {
+        p_observed_actor_id: MANAGER,
+        p_observed_organization_id: ORG,
+        p_section: assetCursor ? "assets_after" : "assets",
+        p_asset_id: assetCursor ?? null,
+      });
+      const rows = projection.rows as Json[];
+      if (rows.some(row => row.id === ASSET)) break;
+      expect(rows.length).toBe(500);
+      const next = String(rows[rows.length - 1].id);
+      expect(next).not.toBe(assetCursor);
+      assetCursor = next;
+    }
     const orgHold = holdActualResponse(
       page,
       "get_asset_service_level_editor",
-      "assets",
+      assetCursor ? "assets_after" : "assets",
+      assetCursor,
     );
     heldResponses.push(orgHold);
     await page.route(orgHold.url, orgHold.handler);

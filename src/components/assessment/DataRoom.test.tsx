@@ -19,13 +19,16 @@
  * sponsor whose role cannot supply data sees a success and believes their
  * export landed.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createHash, webcrypto } from "node:crypto";
+import { downloadCitedExport } from "../../services/riaDataRoom";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataRoom } from "./DataRoom";
 
 const rpc = vi.fn();
 const from = vi.fn();
 const storageRemove = vi.fn();
+const storageDownload = vi.fn();
 
 vi.mock("../../lib/supabase", () => ({
   supabase: {
@@ -36,6 +39,7 @@ vi.mock("../../lib/supabase", () => ({
       from: () => ({
         remove: (...args: unknown[]) => storageRemove(...args),
         upload: vi.fn(),
+        download: storageDownload,
       }),
     },
   },
@@ -150,7 +154,7 @@ const READINESS = {
 function tableRows(rows: unknown[]) {
   const result = Promise.resolve({ data: rows, error: null });
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "in", "order", "limit"]) {
+  for (const method of ["select", "eq", "in", "order", "limit", "or", "range"]) {
     builder[method] = () => builder;
   }
   builder.then = result.then.bind(result);
@@ -194,6 +198,94 @@ function renderRoom(
     <DataRoom assessmentId={ASSESSMENT} organizationId={ORG} {...props} />,
   );
 }
+
+it("resolves a finding citation by source identity, including retired sources", async () => {
+  renderRoom({ citation: { data_source_id: RETIRED_SOURCE.id, record_reference: "PM-18" } });
+  const target = within(await screen.findByRole("region", { name: "Cited evidence" }));
+  expect(target.getByText(RETIRED_SOURCE.file_name)).toBeInTheDocument();
+  expect(target.getByText("Record reference: PM-18")).toBeInTheDocument();
+  expect(target.getByText("Source retired")).toBeInTheDocument();
+  expect(target.queryByRole("button", { name: "Download cited export" })).toBeNull();
+  expect(target.queryByText(SOURCE.file_name)).toBeNull();
+});
+
+it("shows exact duplicate IDs and clears them when the citation changes", async () => {
+  const text = 'Work Order ID,asset_id,short_text,private_note\nWO-201,T-04,"Leak, left",hidden\nWO-2010,T-05,Other,hidden\nWO-201,T-07,Check,hidden';
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  const view = renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText(/2 records share this ID/)).toBeInTheDocument();
+  expect(screen.getByText("Leak, left")).toBeInTheDocument();
+  expect(screen.getByText("Data record 3")).toBeInTheDocument();
+  expect(screen.queryByText("T-05")).toBeNull();
+  expect(screen.queryAllByText("hidden")).toHaveLength(0);
+  view.rerender(<DataRoom assessmentId={ASSESSMENT} organizationId={ORG}
+    citation={{ data_source_id: SOURCE.id, record_reference: "WO-20" }} />);
+  expect(screen.queryByText("Leak, left")).toBeNull();
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  fireEvent.click(screen.getByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText(/No exact ID match/)).toBeInTheDocument();
+});
+
+it("looks up one ID from a saved range without rewriting the citation", async () => {
+  const text = "work_order_id,asset_id\nWO-201,T-04\nWO-205,T-07";
+  storageDownload.mockResolvedValueOnce({ data: { text: async () => text }, error: null });
+  renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201 through WO-205" } });
+  const input = await screen.findByLabelText("Work order ID");
+  fireEvent.change(input, { target: { value: "WO-205" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find exact ID in cited file" }));
+  expect(await screen.findByText("T-07")).toBeInTheDocument();
+  expect(screen.getByText("Record reference: WO-201 through WO-205")).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: " " } });
+  expect(screen.queryByText("T-07")).toBeNull();
+  expect(screen.getByRole("button", { name: "Find exact ID in cited file" })).toBeDisabled();
+});
+
+it("downloads the original bytes using the cited filename", async () => {
+  const file = new Blob(["order_id\nWO-201"], { type: "text/csv" });
+  storageDownload.mockResolvedValueOnce({ data: file, error: null });
+  const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-export");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Download cited export" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(createUrl).toHaveBeenCalledWith(file);
+    expect(click.mock.contexts[0]).toHaveProperty("download", SOURCE.file_name);
+  } finally {
+    click.mockRestore();
+    createUrl.mockRestore();
+  }
+});
+
+it("checks a profiled export against the recorded CSV text before releasing it", async () => {
+  const text = "order_id,asset_id\nWO-203,T-04";
+  const source = { ...SOURCE, content_sha256: createHash("sha256").update(text).digest("hex") };
+  vi.stubGlobal("crypto", webcrypto);
+  try {
+    const file = { text: async () => text };
+    storageDownload.mockResolvedValueOnce({ data: file, error: null });
+    await expect(downloadCitedExport(source, ORG, ASSESSMENT)).resolves.toBe(file);
+    storageDownload.mockResolvedValueOnce({ data: { text: async () => text.replace("T-04", "T-09") }, error: null });
+    await expect(downloadCitedExport(source, ORG, ASSESSMENT)).rejects.toThrow("differs from its recorded content fingerprint");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("requests the cited export and reports a storage refusal", async () => {
+  storageDownload.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } });
+  renderRoom({ citation: { data_source_id: SOURCE.id, record_reference: "WO-201" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Download cited export" }));
+  expect(storageDownload).toHaveBeenCalledWith(SOURCE.object_path);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not retrieve the cited export");
+});
+
+it("reports an unavailable cited source without substituting another file", async () => {
+  renderRoom({ citation: { data_source_id: "unavailable", record_reference: null } });
+  const target = within(await screen.findByRole("region", { name: "Cited evidence" }));
+  expect(target.getByText(/cited source is unavailable/i)).toBeInTheDocument();
+});
 
 describe("a dataset that never arrived is a state, not an omission", () => {
   it("renders every slot the pack asks for, including the empty ones", async () => {
@@ -276,7 +368,7 @@ describe("what arrived is described by measurement", () => {
     );
     const card = screen.getByTestId("source-src-1");
     expect(card.textContent).toContain("21,894 rows");
-    expect(card.textContent).toContain("98%");
+    expect(card.textContent).toContain("98.2%");
     expect(card.textContent).toContain("2024-07-01");
     // The rejects surface. A rejection nobody sees is a dropped row.
     expect(card.textContent).toContain("15,108 rows");
@@ -518,7 +610,7 @@ describe("the screen cannot colour a dataset by itself", () => {
     // is a second one.
     renderRoom();
     await waitFor(() =>
-      expect(screen.getByLabelText("Canonical asset")).toBeTruthy(),
+      expect(screen.getByRole("option", { name: "HT-101 — Haul Truck 101" })).toBeTruthy(),
     );
     fireEvent.change(screen.getByLabelText("Alias source system"), {
       target: { value: "Finning" },
@@ -543,10 +635,30 @@ describe("the screen cannot colour a dataset by itself", () => {
     );
   });
 
+  it("marks a saved text reference without a registered asset as reference only", async () => {
+    mockLoad({ aliases: [{ id: "legacy", source_system: "CMMS", source_alias: "P-9", canonical_asset_ref: "pump nine", canonical_asset_id: null, resolved: true }] });
+    renderRoom();
+    expect(await screen.findByTestId("alias-legacy")).toHaveTextContent("Reference only");
+  });
+
+  it("preserves the selected asset and source identifier after a refused save", async () => {
+    renderRoom();
+    await screen.findByRole("option", { name: "HT-101 — Haul Truck 101" });
+    fireEvent.change(screen.getByLabelText("Alias source system"), { target: { value: "CMMS" } });
+    fireEvent.change(screen.getByLabelText("Source alias"), { target: { value: "legacy-truck" } });
+    fireEvent.change(screen.getByLabelText("Canonical asset"), { target: { value: "asset-1" } });
+    rpc.mockResolvedValueOnce({ error: { message: "Mapping refused" }, data: null });
+    fireEvent.click(screen.getByRole("button", { name: "Map alias" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Mapping refused");
+    expect(screen.getByLabelText("Source alias")).toHaveValue("legacy-truck");
+    expect(screen.getByLabelText("Canonical asset")).toHaveValue("asset-1");
+    expect(screen.getByLabelText("Alias source system")).toHaveValue("CMMS");
+  });
+
   it("offers the tenant's own assets, and only those RLS returned", async () => {
     renderRoom();
     await waitFor(() =>
-      expect(screen.getByLabelText("Canonical asset")).toBeTruthy(),
+      expect(screen.getByRole("option", { name: "HT-101 — Haul Truck 101" })).toBeTruthy(),
     );
     const options = [
       ...screen.getByLabelText("Canonical asset").querySelectorAll("option"),
