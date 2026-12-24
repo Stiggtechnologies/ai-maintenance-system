@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "package-lock.json",
-  "lockfileSha256": "094c0411154bfb49f7f425bcf89a82cc79935015e6d87fedae65ee355554c201",
+  "lockfileSha256": "e1f91195890776cb536a1e5b465e26916b9614cb068e7f2d64b32f10596c979d",
   "packageInstances": 406,
   "directProductionDependencies": 14,
   "directDevelopmentDependencies": 27,
@@ -2546,7 +2546,7 @@
     },
     {
       "name": "terser",
-      "version": "5.49.0",
+      "version": "5.51.4",
       "license": "BSD-2-Clause",
       "direct": "development",
       "packagePath": "node_modules/terser"
