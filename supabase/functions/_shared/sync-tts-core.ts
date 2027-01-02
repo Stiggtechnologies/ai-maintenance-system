@@ -5,8 +5,8 @@
  * any other caller of useSpeechOutput). It is not a plant-execute path, not
  * an orchestrator, and not a license to invent OEM limits.
  *
- * Primary provider: OpenAI Speech (`OPENAI_API_KEY`, already an edge secret).
- * Prefer `gpt-4o-mini-tts`, fall back to `tts-1`. Optional `SYNC_TTS_VOICE`
+ * Primary provider: OpenAI Realtime speech (`OPENAI_API_KEY`, already an edge secret).
+ * Prefer `gpt-realtime-2.1-mini`, fall back to `gpt-realtime-2.1`. Optional `SYNC_TTS_VOICE`
  * (default `marin`). ElevenLabs (`ELEVENLABS_API_KEY`) is a later overlay and
  * must not block this path.
  *
@@ -37,12 +37,27 @@ export const SYNC_TTS_QUOTA_CONFIG = {
   userRequestsPerWindow: 10,
   userWindowSeconds: 60,
 } as const;
-export const PREFERRED_TTS_MODEL = "gpt-4o-mini-tts";
-export const FALLBACK_TTS_MODEL = "tts-1";
-export const DEFAULT_TTS_VOICE = "marin";
+/**
+ * 2027-01-02: OpenAI retires its older speech models on Jan 6, 2027 and names
+ * gpt-realtime-2.1-mini as the replacement. That model cannot run on /v1/audio/speech, so
+ * speech is generated over the Realtime WebSocket and encoded to mp3 here. The response the
+ * caller receives is unchanged (audio/mpeg bytes). Optional SYNC_TTS_MODEL /
+ * SYNC_TTS_FALLBACK_MODEL edge secrets override the model names without a code change.
+ */
+export const PREFERRED_TTS_MODEL = "gpt-realtime-2.1-mini";
+export const FALLBACK_TTS_MODEL = "gpt-realtime-2.1";
 export const OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech";
+export const OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime";
+export const OPENAI_MODELS_URL = "https://api.openai.com/v1/models";
+export const REALTIME_PCM_RATE = 24000;
+export const MP3_BITRATE_KBPS = 64;
+export const REALTIME_TTS_TIMEOUT_MS = 25000;
+export const DEFAULT_TTS_VOICE = "marin";
 export const DEFAULT_TTS_INSTRUCTIONS =
   "Speak in a warm, confident, engaging Canadian English voice. Sound intelligent, present, and genuinely interested. Use natural conversational pacing, varied emphasis, and brief pauses. Avoid monotone delivery, exaggerated cheerfulness, theatrical performance, and sales-like energy. For risk or safety content, become calm and precise without sounding cold. Never read markdown syntax aloud.";
+export const REALTIME_TTS_INSTRUCTIONS =
+  "You are a text-to-speech reader. Read the user message aloud exactly as written, word for word, in the same language. Do not answer, explain, translate, add, or omit anything. " +
+  DEFAULT_TTS_INSTRUCTIONS;
 
 export const ALLOWED_TTS_VOICES = [
   "alloy",
@@ -127,6 +142,210 @@ export function shouldRetryWithFallbackModel(
   return /model|does not exist|invalid|not found|unknown/i.test(errorBody);
 }
 
+export function resolveTtsModels(env: {
+  SYNC_TTS_MODEL?: string | null;
+  SYNC_TTS_FALLBACK_MODEL?: string | null;
+}): { preferredModel: string; fallbackModel: string } {
+  const pick = (v: string | null | undefined, d: string) =>
+    v && v.trim() ? v.trim() : d;
+  return {
+    preferredModel: pick(env.SYNC_TTS_MODEL, PREFERRED_TTS_MODEL),
+    fallbackModel: pick(env.SYNC_TTS_FALLBACK_MODEL, FALLBACK_TTS_MODEL),
+  };
+}
+
+/** Minimal socket surface shared by Deno and the browser WebSocket. */
+export interface RealtimeSocketLike {
+  send(data: string): void;
+  close(): void;
+  onopen: ((ev: unknown) => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  onclose: ((ev: { code?: number; reason?: string }) => void) | null;
+}
+export type RealtimeSocketFactory = (
+  url: string,
+  headers: Record<string, string>,
+) => RealtimeSocketLike;
+
+const defaultSocketFactory: RealtimeSocketFactory = (url, headers) =>
+  new (WebSocket as unknown as {
+    new (u: string, o: { headers: Record<string, string> }): RealtimeSocketLike;
+  })(url, { headers });
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Wrap 16-bit mono PCM in a WAV container (used only if mp3 encoding fails). */
+export function pcmToWav(pcm: Uint8Array, rate = REALTIME_PCM_RATE): Uint8Array {
+  const out = new Uint8Array(44 + pcm.byteLength);
+  const v = new DataView(out.buffer);
+  const w = (o: number, str: string) => {
+    for (let i = 0; i < str.length; i++) out[o + i] = str.charCodeAt(i);
+  };
+  w(0, "RIFF");
+  v.setUint32(4, 36 + pcm.byteLength, true);
+  w(8, "WAVE");
+  w(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, "data");
+  v.setUint32(40, pcm.byteLength, true);
+  out.set(pcm, 44);
+  return out;
+}
+
+export async function pcmToMp3(
+  pcm: Uint8Array,
+  rate = REALTIME_PCM_RATE,
+): Promise<Uint8Array> {
+  const lamejsSpecifier = "npm:@breezystack/lamejs@1.2.7";
+  const mod = await import(/* @vite-ignore */ lamejsSpecifier);
+  const Mp3Encoder = (mod as unknown as { Mp3Encoder: new (c: number, r: number, k: number) => {
+    encodeBuffer(s: Int16Array): Int8Array;
+    flush(): Int8Array;
+  } }).Mp3Encoder;
+  const even = pcm.byteLength - (pcm.byteLength % 2);
+  const copy = new Uint8Array(even);
+  copy.set(pcm.subarray(0, even));
+  const samples = new Int16Array(copy.buffer);
+  const enc = new Mp3Encoder(1, rate, MP3_BITRATE_KBPS);
+  const parts: Uint8Array[] = [];
+  for (let i = 0; i < samples.length; i += 1152) {
+    const b = enc.encodeBuffer(samples.subarray(i, i + 1152));
+    if (b.length > 0) parts.push(new Uint8Array(b));
+  }
+  const end = enc.flush();
+  if (end.length > 0) parts.push(new Uint8Array(end));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+type RealtimeAttempt =
+  | { ok: true; pcm: Uint8Array; transcript: string }
+  | { ok: false; error: string; status: number; modelProblem: boolean };
+
+function realtimeSpeakOnce(input: {
+  apiKey: string;
+  text: string;
+  voice: string;
+  instructions: string;
+  model: string;
+  socketFactory: RealtimeSocketFactory;
+  timeoutMs: number;
+}): Promise<RealtimeAttempt> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let socket: RealtimeSocketLike | null = null;
+    const chunks: Uint8Array[] = [];
+    let transcript = "";
+    const finish = (r: RealtimeAttempt) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        socket?.close();
+      } catch {
+        // already closed
+      }
+      resolve(r);
+    };
+    const timer = setTimeout(
+      () => finish({ ok: false, error: "realtime_timeout", status: 504, modelProblem: false }),
+      input.timeoutMs,
+    );
+    try {
+      socket = input.socketFactory(
+        `${OPENAI_REALTIME_URL}?model=${encodeURIComponent(input.model)}`,
+        { Authorization: `Bearer ${input.apiKey}` },
+      );
+    } catch (e) {
+      finish({ ok: false, error: e instanceof Error ? e.message : "socket_failed", status: 502, modelProblem: false });
+      return;
+    }
+    socket.onopen = () => {
+      socket?.send(JSON.stringify({
+        type: "session.update",
+        session: {
+          type: "realtime",
+          model: input.model,
+          output_modalities: ["audio"],
+          audio: { output: { format: { type: "audio/pcm", rate: REALTIME_PCM_RATE }, voice: input.voice } },
+        },
+      }));
+    };
+    socket.onmessage = (ev) => {
+      let e: Record<string, unknown>;
+      try {
+        const raw = typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer);
+        e = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      const ty = String(e.type ?? "");
+      if (ty === "session.updated") {
+        socket?.send(JSON.stringify({
+          type: "response.create",
+          response: {
+            output_modalities: ["audio"],
+            instructions: input.instructions,
+            input: [{ type: "message", role: "user", content: [{ type: "input_text", text: input.text }] }],
+          },
+        }));
+        return;
+      }
+      if (ty === "response.output_audio.delta" && typeof e.delta === "string") {
+        chunks.push(base64ToBytes(e.delta));
+        return;
+      }
+      if (ty === "response.output_audio_transcript.done" && typeof e.transcript === "string") {
+        transcript = e.transcript;
+        return;
+      }
+      if (ty === "error") {
+        const err = (e.error ?? {}) as { code?: string; type?: string; message?: string };
+        const msg = `${err.code ?? ""} ${err.type ?? ""} ${err.message ?? ""}`.trim();
+        finish({ ok: false, error: msg.slice(0, 300) || "realtime_error", status: 502, modelProblem: /model/i.test(msg) });
+        return;
+      }
+      if (ty === "response.done") {
+        const status = String((e.response as { status?: string } | undefined)?.status ?? "");
+        const total = chunks.reduce((n, c) => n + c.byteLength, 0);
+        if (total === 0) {
+          finish({ ok: false, error: `empty_audio${status ? ` (${status})` : ""}`, status: 502, modelProblem: false });
+          return;
+        }
+        const pcm = new Uint8Array(total);
+        let o = 0;
+        for (const c of chunks) {
+          pcm.set(c, o);
+          o += c.byteLength;
+        }
+        finish({ ok: true, pcm, transcript });
+      }
+    };
+    socket.onerror = () => finish({ ok: false, error: "realtime_socket_error", status: 502, modelProblem: false });
+    socket.onclose = (ev) => {
+      const reason = `${ev?.code ?? ""} ${ev?.reason ?? ""}`;
+      finish({ ok: false, error: `realtime_closed ${reason}`.trim(), status: 502, modelProblem: /model|404|4003/i.test(reason) });
+    };
+  });
+}
+
 export async function synthesizeOpenAiSpeech(input: {
   apiKey: string;
   text: string;
@@ -135,76 +354,63 @@ export async function synthesizeOpenAiSpeech(input: {
   preferredModel?: string;
   fallbackModel?: string;
   fetchImpl?: typeof fetch;
+  socketFactory?: RealtimeSocketFactory;
+  encodeMp3?: (pcm: Uint8Array) => Promise<Uint8Array>;
+  timeoutMs?: number;
 }): Promise<OpenAiSpeechResult> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const preferred = input.preferredModel ?? PREFERRED_TTS_MODEL;
   const fallback = input.fallbackModel ?? FALLBACK_TTS_MODEL;
-  const first = await callOpenAiSpeech({
-    fetchImpl,
-    apiKey: input.apiKey,
-    text: input.text,
-    voice: input.voice,
-    instructions: input.instructions ?? DEFAULT_TTS_INSTRUCTIONS,
-    model: preferred,
-  });
-  if (first.ok) return first;
-  if (
-    shouldRetryWithFallbackModel(first.status, first.error, preferred, fallback)
-  ) {
-    return callOpenAiSpeech({
-      fetchImpl,
+  const socketFactory = input.socketFactory ?? defaultSocketFactory;
+  const instructions = input.instructions ?? REALTIME_TTS_INSTRUCTIONS;
+
+  // Keep the data-egress authorization that wrapped the old HTTP speech call:
+  // one guarded HTTPS request to api.openai.com decides whether this request may
+  // send text to OpenAI. A denial comes back as the guard's 403 response.
+  try {
+    const gate = await fetchImpl(`${OPENAI_MODELS_URL}/${encodeURIComponent(preferred)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${input.apiKey}` },
+    });
+    if (gate.status === 403) {
+      const body = (await gate.text()).slice(0, 400);
+      if (/data_egress_denied/.test(body)) {
+        return { ok: false, status: 403, error: "data_egress_denied" };
+      }
+    }
+    if (gate.status === 401) {
+      return { ok: false, status: 401, error: "openai_unauthorized" };
+    }
+  } catch {
+    // Network trouble on the gate is not fatal; the Realtime attempt reports its own failure.
+  }
+
+  const attempt = (model: string) =>
+    realtimeSpeakOnce({
       apiKey: input.apiKey,
       text: input.text,
       voice: input.voice,
-      instructions: input.instructions ?? DEFAULT_TTS_INSTRUCTIONS,
-      model: fallback,
+      instructions,
+      model,
+      socketFactory,
+      timeoutMs: input.timeoutMs ?? REALTIME_TTS_TIMEOUT_MS,
     });
-  }
-  return first;
-}
 
-async function callOpenAiSpeech(input: {
-  fetchImpl: typeof fetch;
-  apiKey: string;
-  text: string;
-  voice: string;
-  instructions: string;
-  model: string;
-}): Promise<OpenAiSpeechResult> {
-  const supportsInstructions = !["tts-1", "tts-1-hd"].includes(input.model);
-  const response = await input.fetchImpl(OPENAI_SPEECH_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${input.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: input.model,
-      voice: input.voice,
-      input: input.text,
-      response_format: "mp3",
-      ...(supportsInstructions ? { instructions: input.instructions } : {}),
-    }),
-  });
-  if (!response.ok) {
-    const errorBody = (await response.text()).slice(0, 400);
-    return {
-      ok: false,
-      status: response.status >= 400 ? response.status : 502,
-      error: errorBody || "cloud_tts_failed",
-    };
+  let used = preferred;
+  let r = await attempt(preferred);
+  if (!r.ok && preferred !== fallback && (r.modelProblem || r.error === "realtime_timeout")) {
+    used = fallback;
+    r = await attempt(fallback);
   }
-  const buffer = new Uint8Array(await response.arrayBuffer());
-  if (buffer.byteLength === 0) {
-    return { ok: false, status: 502, error: "empty_audio" };
+  if (!r.ok) return { ok: false, status: r.status, error: r.error || "cloud_tts_failed" };
+
+  try {
+    const mp3 = await (input.encodeMp3 ?? pcmToMp3)(r.pcm);
+    if (mp3.byteLength > 0) return { ok: true, bytes: mp3, contentType: "audio/mpeg", model: used };
+  } catch {
+    // fall through to WAV, which browsers also play as audio/*
   }
-  const contentType = response.headers.get("Content-Type") || "audio/mpeg";
-  return {
-    ok: true,
-    bytes: buffer,
-    contentType: contentType.includes("audio/") ? contentType : "audio/mpeg",
-    model: input.model,
-  };
+  return { ok: true, bytes: pcmToWav(r.pcm), contentType: "audio/wav", model: used };
 }
 
 export interface SyncTtsQuotaLimits {

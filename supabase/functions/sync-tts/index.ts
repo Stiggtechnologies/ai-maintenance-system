@@ -5,7 +5,9 @@
  * This function synthesizes speech only. It does not authorize plant execute,
  * raise work, or invent OEM limits. Recommend ≠ authorize.
  *
- * Provider: OpenAI Speech with the existing OPENAI_API_KEY edge secret.
+ * Provider: OpenAI Realtime speech (gpt-realtime-2.1-mini, fallback gpt-realtime-2.1)
+ * with the existing OPENAI_API_KEY edge secret. Returns audio/mpeg as before.
+ * 2027-01-02: migrated off the retiring OpenAI speech models ahead of the Jan 6, 2027 shutdown.
  * Optional SYNC_TTS_VOICE (default marin). The preferred model also receives
  * a bounded delivery instruction for warm, expressive speech.
  * ELEVENLABS_API_KEY is a later overlay and is not required.
@@ -20,8 +22,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { withDataEgressGuard } from "../_shared/data-egress-guard.ts";
 import {
-  FALLBACK_TTS_MODEL,
-  PREFERRED_TTS_MODEL,
+  resolveTtsModels,
   SYNC_TTS_MESSAGES,
   isCloudTtsConfigured,
   resolveSyncTtsQuotaLimits,
@@ -40,6 +41,11 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 const TTS_VOICE = resolveTtsVoice(Deno.env.get("SYNC_TTS_VOICE"));
+// Model names: SYNC_TTS_MODEL / SYNC_TTS_FALLBACK_MODEL secrets override the defaults in sync-tts-core.
+const TTS_MODELS = resolveTtsModels({
+  SYNC_TTS_MODEL: Deno.env.get("SYNC_TTS_MODEL"),
+  SYNC_TTS_FALLBACK_MODEL: Deno.env.get("SYNC_TTS_FALLBACK_MODEL"),
+});
 const QUOTA_LIMITS = resolveSyncTtsQuotaLimits({
   SYNC_TTS_DAILY_CHAR_QUOTA: Deno.env.get("SYNC_TTS_DAILY_CHAR_QUOTA"),
   SYNC_TTS_USER_RATE_LIMIT: Deno.env.get("SYNC_TTS_USER_RATE_LIMIT"),
@@ -184,7 +190,7 @@ Deno.serve(async (request) => {
     return json({
       configured,
       engine: configured ? "openai" : "unconfigured",
-      model: configured ? PREFERRED_TTS_MODEL : null,
+      model: configured ? TTS_MODELS.preferredModel : null,
       voice: configured ? TTS_VOICE : null,
     });
   }
@@ -242,8 +248,8 @@ Deno.serve(async (request) => {
           apiKey: OPENAI_API_KEY,
           text,
           voice: TTS_VOICE,
-          preferredModel: PREFERRED_TTS_MODEL,
-          fallbackModel: FALLBACK_TTS_MODEL,
+          preferredModel: TTS_MODELS.preferredModel,
+          fallbackModel: TTS_MODELS.fallbackModel,
           fetchImpl: guardedFetch as typeof fetch,
         }),
     });
