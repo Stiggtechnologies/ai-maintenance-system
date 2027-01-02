@@ -537,7 +537,7 @@ export const shaftResonanceModelPack: PhysicsModelPackManifest = {
     operatingSystem: "platform-independent TypeScript",
     runtimeVersions: { node: ">=20", typescript: "repository-pinned" },
     packageLockSha256:
-      "094c0411154bfb49f7f425bcf89a82cc79935015e6d87fedae65ee355554c201",
+      "6a0862cfd953036ee0858d44413d7fbeae9486c122007098175d251eb7337a39",
     solverVersions: {},
     numericalTolerances: { frequencyHz: 1e-9 },
     randomSeeds: [],

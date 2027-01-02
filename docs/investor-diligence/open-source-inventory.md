@@ -4,7 +4,7 @@ This inventory is generated deterministically from `package-lock.json` by
 `scripts/compliance/generate-license-inventory.mjs`. It is technical
 diligence evidence, not a legal opinion.
 
-- Lockfile SHA-256: `094c0411154bfb49f7f425bcf89a82cc79935015e6d87fedae65ee355554c201`
+- Lockfile SHA-256: `6a0862cfd953036ee0858d44413d7fbeae9486c122007098175d251eb7337a39`
 - Package instances: **406**
 - Direct production dependencies: **14**
 - Direct development dependencies: **27**
@@ -42,10 +42,10 @@ patents, trademarks, or customer distribution obligations.
 | Package | Version | Scope | License |
 | --- | --- | --- | --- |
 | @eslint/js | 10.0.1 | development | MIT |
-| @fontsource-variable/inter | 5.3.0 | production | OFL-1.1 |
-| @fontsource-variable/jetbrains-mono | 5.3.0 | production | OFL-1.1 |
+| @fontsource-variable/inter | 5.3.2 | production | OFL-1.1 |
+| @fontsource-variable/jetbrains-mono | 5.3.1 | production | OFL-1.1 |
 | @playwright/test | 1.61.1 | development | Apache-2.0 |
-| @supabase/supabase-js | 2.117.2 | production | MIT |
+| @supabase/supabase-js | 2.120.0 | production | MIT |
 | @tailwindcss/postcss | 4.3.3 | development | MIT |
 | @tailwindcss/vite | 4.3.3 | development | MIT |
 | @testing-library/jest-dom | 6.9.1 | development | MIT |
@@ -53,25 +53,25 @@ patents, trademarks, or customer distribution obligations.
 | @types/node | 24.13.3 | development | MIT |
 | @types/qrcode | 1.5.6 | production | MIT |
 | @types/react-dom | 19.3.0 | development | MIT |
-| @types/react | 19.3.0 | development | MIT |
+| @types/react | 19.3.3 | development | MIT |
 | @vitejs/plugin-react | 6.0.3 | development | MIT |
 | eslint-plugin-react-hooks | 7.1.1 | development | MIT |
 | eslint-plugin-react-refresh | 0.5.3 | development | MIT |
 | eslint | 10.7.0 | development | MIT |
-| fflate | 0.8.3 | production | MIT |
+| fflate | 0.8.4 | production | MIT |
 | framer-motion | 12.43.0 | production | MIT |
 | globals | 17.7.0 | development | MIT |
 | husky | 9.1.7 | development | MIT |
 | jsdom | 29.1.1 | development | MIT |
 | lint-staged | 17.1.0 | development | MIT |
-| lucide-react | 1.52.0 | production | ISC |
+| lucide-react | 1.91.0 | production | ISC |
 | pdfjs-dist | 4.10.38 | production | Apache-2.0 |
 | postcss | 8.5.26 | development | MIT |
 | prettier | 3.9.5 | development | MIT |
 | qrcode | 1.5.4 | production | MIT |
-| react-dom | 19.3.0 | production | MIT |
-| react-router-dom | 7.18.4 | production | MIT |
-| react | 19.3.0 | production | MIT |
+| react-dom | 19.3.1 | production | MIT |
+| react-router-dom | 7.18.7 | production | MIT |
+| react | 19.3.1 | production | MIT |
 | tailwindcss | 4.3.3 | development | MIT |
 | terser | 5.49.0 | development | BSD-2-Clause |
 | tesseract.js | 5.1.1 | production | Apache-2.0 |
@@ -81,14 +81,14 @@ patents, trademarks, or customer distribution obligations.
 | vite | 8.1.5 | development | MIT |
 | vitest | 4.1.11 | development | MIT |
 | yaml | 2.9.0 | development | ISC |
-| zustand | 5.0.15 | production | MIT |
+| zustand | 5.1.0 | production | MIT |
 
 ## Manual notice review queue
 
 | Package | Version | License | Scope |
 | --- | --- | --- | --- |
-| @fontsource-variable/inter | 5.3.0 | OFL-1.1 | production |
-| @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 | production |
+| @fontsource-variable/inter | 5.3.2 | OFL-1.1 | production |
+| @fontsource-variable/jetbrains-mono | 5.3.1 | OFL-1.1 | production |
 | caniuse-lite | 1.0.30001809 | CC-BY-4.0 | transitive |
 | lightningcss-android-arm64 | 1.32.0 | MPL-2.0 | transitive |
 | lightningcss-darwin-arm64 | 1.32.0 | MPL-2.0 | transitive |
