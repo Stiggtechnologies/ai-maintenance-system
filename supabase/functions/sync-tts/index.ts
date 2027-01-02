@@ -42,6 +42,7 @@ const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 const TTS_VOICE = resolveTtsVoice(Deno.env.get("SYNC_TTS_VOICE"));
 // Model names: SYNC_TTS_MODEL / SYNC_TTS_FALLBACK_MODEL secrets override the defaults in sync-tts-core.
+// The Realtime socket authenticates with the WebSocket subprotocol (edge runtime compatible).
 const TTS_MODELS = resolveTtsModels({
   SYNC_TTS_MODEL: Deno.env.get("SYNC_TTS_MODEL"),
   SYNC_TTS_FALLBACK_MODEL: Deno.env.get("SYNC_TTS_FALLBACK_MODEL"),
