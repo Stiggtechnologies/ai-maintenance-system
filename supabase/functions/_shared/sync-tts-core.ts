@@ -168,10 +168,16 @@ export type RealtimeSocketFactory = (
   headers: Record<string, string>,
 ) => RealtimeSocketLike;
 
-const defaultSocketFactory: RealtimeSocketFactory = (url, headers) =>
-  new (WebSocket as unknown as {
-    new (u: string, o: { headers: Record<string, string> }): RealtimeSocketLike;
-  })(url, { headers });
+// Supabase's edge runtime does not support the Deno `headers` option on WebSocket
+// (the live function failed straight away), so the API key goes in the
+// Sec-WebSocket-Protocol list, which OpenAI's Realtime API accepts.
+const defaultSocketFactory: RealtimeSocketFactory = (url, headers) => {
+  const key = (headers.Authorization ?? "").replace(/^Bearer\s+/i, "");
+  return new WebSocket(url, [
+    "realtime",
+    "openai-insecure-api-key." + key,
+  ]) as unknown as RealtimeSocketLike;
+};
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
