@@ -5,7 +5,10 @@ eval "$(supabase status -o env | grep -E '^(ANON_KEY|API_URL)=')"
 : "${API_URL:?}" "${ANON_KEY:?}"
 ORG='11111111-1111-1111-1111-111111111111'
 OTHER_ORG='99999999-9999-9999-9999-999999999923'
-YEAR=$(date -u +%Y)
+# Fixed fixture year, earlier than the 2027 demo capital plan. Using the current year
+# put these 11 candidates into the 2027 plan from Jan 1, 2027, and the later
+# value-calculation lineage smoke (which reads the latest plan year) then saw 15 items.
+YEAR=2026
 CATEGORIES='sustaining_capital,growth_capital,regulatory_capital,reliability,obsolescence,decarbonization,safety_risk,life_extension,modernization,capacity,decommissioning'
 
 token(){ curl -sS "$API_URL/auth/v1/token?grant_type=password" -H "apikey: $ANON_KEY" -H 'content-type: application/json' -d "{\"email\":\"$1\",\"password\":\"$2\"}" | python3 -c "import json,sys;print(json.load(sys.stdin).get('access_token',''))"; }
