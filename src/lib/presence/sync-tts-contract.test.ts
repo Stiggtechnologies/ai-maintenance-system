@@ -33,8 +33,9 @@ describe("sync-tts deploy and honesty contract", () => {
     expect(fn).toContain('json({ error: "unauthorized" }, 401)');
     expect(fn).toContain("audio/mpeg");
     expect(fn).toContain("validateSyncTtsInput");
-    expect(core).toContain("gpt-4o-mini-tts");
-    expect(core).toContain("tts-1");
+    expect(core).toContain("gpt-realtime-2.1-mini");
+    expect(core).toContain("gpt-realtime-2.1");
+    expect(core).not.toContain("gpt-4o-mini-tts");
     expect(core).toContain("onyx");
     expect(fn).not.toMatch(/Deno\.env\.get\("ELEVENLABS_API_KEY"\)/);
     expect(fn).not.toMatch(/api\.elevenlabs\.io/);

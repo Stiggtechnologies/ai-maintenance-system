@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_TTS_VOICE,
   FALLBACK_TTS_MODEL,
-  OPENAI_SPEECH_URL,
   PREFERRED_TTS_MODEL,
   SYNC_TTS_MAX_CHARS,
   SYNC_TTS_MAX_UTTERANCE_CHARS,
@@ -11,6 +10,7 @@ import {
   isCloudTtsConfigured,
   resolveSyncTtsQuotaLimits,
   resolveTtsVoice,
+  resolveTtsModels,
   runMeteredSyncTts,
   shouldRetryWithFallbackModel,
   stripForSpeech,
@@ -20,7 +20,49 @@ import {
   synthesizeOpenAiSpeech,
   validateSyncTtsInput,
   type SyncTtsRpc,
+  type RealtimeSocketLike,
 } from "./sync-tts-core";
+
+/** Scripted Realtime socket: answers session.update and response.create like OpenAI. */
+function fakeRealtime(opts: { models: Record<string, "ok" | "model_not_found" | "fail"> }) {
+  const opened: string[] = [];
+  const voices: string[] = [];
+  const texts: string[] = [];
+  const factory = (url: string): RealtimeSocketLike => {
+    const model = decodeURIComponent(new URL(url).searchParams.get("model") ?? "");
+    opened.push(model);
+    const sock: RealtimeSocketLike = {
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+      close() {},
+      send(data: string) {
+        const msg = JSON.parse(data);
+        const emit = (e: unknown) => setTimeout(() => sock.onmessage?.({ data: JSON.stringify(e) }), 0);
+        if (msg.type === "session.update") {
+          voices.push(msg.session.audio.output.voice);
+          const mode = opts.models[model] ?? "fail";
+          if (mode === "model_not_found") {
+            emit({ type: "error", error: { code: "model_not_found", message: "The model does not exist" } });
+          } else if (mode === "fail") {
+            emit({ type: "error", error: { code: "server_error", message: "upstream unavailable" } });
+          } else {
+            emit({ type: "session.updated", session: {} });
+          }
+        }
+        if (msg.type === "response.create") {
+          texts.push(msg.response.input[0].content[0].text);
+          emit({ type: "response.output_audio.delta", delta: btoa("abcd") });
+          emit({ type: "response.done", response: { status: "completed" } });
+        }
+      },
+    };
+    setTimeout(() => sock.onopen?.({}), 0);
+    return sock;
+  };
+  return { opened, voices, texts, factory };
+}
 
 describe("sync-tts input validation", () => {
   it("rejects missing or non-string text", () => {
@@ -110,86 +152,97 @@ describe("OpenAI model fallback", () => {
     );
   });
 
-  it("synthesizes mp3 via the preferred model when it succeeds", async () => {
-    const bytes = new Uint8Array([1, 2, 3, 4]);
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      arrayBuffer: async () => bytes.buffer,
-      headers: new Headers({ "Content-Type": "audio/mpeg" }),
-    });
+  it("synthesizes mp3 through Realtime speech with the preferred model", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    const fake = fakeRealtime({ models: { [PREFERRED_TTS_MODEL]: "ok" } });
     const result = await synthesizeOpenAiSpeech({
       apiKey: "sk-test",
       text: "Welcome.",
       voice: "onyx",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      socketFactory: fake.factory,
+      encodeMp3: async () => new Uint8Array([1, 2, 3, 4]),
     });
-    expect(result).toMatchObject({
-      ok: true,
-      contentType: "audio/mpeg",
-      model: PREFERRED_TTS_MODEL,
-    });
+    expect(result).toMatchObject({ ok: true, contentType: "audio/mpeg", model: PREFERRED_TTS_MODEL });
     if (!result.ok) return;
     expect(Array.from(result.bytes)).toEqual([1, 2, 3, 4]);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(OPENAI_SPEECH_URL);
-    expect(init.headers).toMatchObject({
-      Authorization: "Bearer sk-test",
-    });
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      model: PREFERRED_TTS_MODEL,
-      voice: "onyx",
-      input: "Welcome.",
-      response_format: "mp3",
-      instructions: expect.stringMatching(/warm|engag|natural/i),
-    });
+    expect(fake.opened).toEqual([PREFERRED_TTS_MODEL]);
+    expect(fake.voices).toEqual(["onyx"]);
+    expect(fake.texts).toEqual(["Welcome."]);
+    // egress gate goes through the guarded fetch to api.openai.com
+    expect(String(fetchImpl.mock.calls[0][0])).toContain("https://api.openai.com/v1/models/");
   });
 
-  it("falls back to tts-1 when the preferred model is unavailable", async () => {
-    const bytes = new Uint8Array([9, 8]);
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        text: async () => "The model does not exist",
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        arrayBuffer: async () => bytes.buffer,
-        headers: new Headers({ "Content-Type": "audio/mpeg" }),
-      });
+  it("falls back to the fallback model when the preferred model is unavailable", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    const fake = fakeRealtime({ models: { [PREFERRED_TTS_MODEL]: "model_not_found", [FALLBACK_TTS_MODEL]: "ok" } });
     const result = await synthesizeOpenAiSpeech({
       apiKey: "sk-test",
       text: "Welcome.",
-      voice: "onyx",
+      voice: "marin",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      socketFactory: fake.factory,
+      encodeMp3: async () => new Uint8Array([9, 8]),
     });
     expect(result).toMatchObject({ ok: true, model: FALLBACK_TTS_MODEL });
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    const secondBody = JSON.parse(
-      String((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body),
-    );
-    expect(secondBody.model).toBe(FALLBACK_TTS_MODEL);
-    expect(secondBody).not.toHaveProperty("instructions");
+    expect(fake.opened).toEqual([PREFERRED_TTS_MODEL, FALLBACK_TTS_MODEL]);
+  });
+
+  it("does not open a Realtime session when data egress is denied", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: async () => '{"error":{"code":"data_egress_denied"}}',
+    });
+    const fake = fakeRealtime({ models: {} });
+    const result = await synthesizeOpenAiSpeech({
+      apiKey: "sk-test",
+      text: "Welcome.",
+      voice: "marin",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      socketFactory: fake.factory,
+    });
+    expect(result).toMatchObject({ ok: false, status: 403 });
+    expect(fake.opened).toEqual([]);
+  });
+
+  it("returns WAV audio if mp3 encoding is unavailable", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    const fake = fakeRealtime({ models: { [PREFERRED_TTS_MODEL]: "ok" } });
+    const result = await synthesizeOpenAiSpeech({
+      apiKey: "sk-test",
+      text: "Welcome.",
+      voice: "marin",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      socketFactory: fake.factory,
+      encodeMp3: async () => {
+        throw new Error("encoder missing");
+      },
+    });
+    expect(result).toMatchObject({ ok: true, contentType: "audio/wav" });
+  });
+
+  it("no longer uses the retiring speech models", () => {
+    expect(PREFERRED_TTS_MODEL).toBe("gpt-realtime-2.1-mini");
+    expect(FALLBACK_TTS_MODEL).toBe("gpt-realtime-2.1");
+    expect(resolveTtsModels({ SYNC_TTS_MODEL: " x ", SYNC_TTS_FALLBACK_MODEL: "" })).toEqual({
+      preferredModel: "x",
+      fallbackModel: FALLBACK_TTS_MODEL,
+    });
   });
 
   it("does not leak the API key in a failed result", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      text: async () => "incorrect api key provided: sk-test",
-    });
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    const fake = fakeRealtime({ models: { [PREFERRED_TTS_MODEL]: "fail", [FALLBACK_TTS_MODEL]: "fail" } });
     const result = await synthesizeOpenAiSpeech({
       apiKey: "sk-test",
       text: "Welcome.",
       voice: "onyx",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      socketFactory: fake.factory,
     });
     expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.status).toBe(401);
-    expect(JSON.stringify(result)).not.toContain("Authorization");
+    expect(JSON.stringify(result)).not.toContain("sk-test");
   });
 });
 
