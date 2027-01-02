@@ -48,6 +48,14 @@ export const PREFERRED_TTS_MODEL = "gpt-realtime-2.1-mini";
 export const FALLBACK_TTS_MODEL = "gpt-realtime-2.1";
 export const OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech";
 export const OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime";
+export const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
+/**
+ * Last-resort speech path over plain HTTPS. Supabase's edge runtime could not
+ * carry the Realtime WebSocket in production, so when both Realtime models fail
+ * the text is read by gpt-audio-1.5 chat audio output, which returns mp3 and
+ * supports the same voices (marin, cedar). SYNC_TTS_HTTP_FALLBACK_MODEL overrides it.
+ */
+export const HTTP_FALLBACK_TTS_MODEL = "gpt-audio-1.5";
 export const OPENAI_MODELS_URL = "https://api.openai.com/v1/models";
 export const REALTIME_PCM_RATE = 24000;
 export const MP3_BITRATE_KBPS = 64;
@@ -352,6 +360,48 @@ function realtimeSpeakOnce(input: {
   });
 }
 
+async function chatAudioSpeak(input: {
+  fetchImpl: typeof fetch;
+  apiKey: string;
+  text: string;
+  voice: string;
+  model: string;
+}): Promise<OpenAiSpeechResult> {
+  try {
+    const res = await input.fetchImpl(OPENAI_CHAT_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${input.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: input.model,
+        modalities: ["text", "audio"],
+        audio: { voice: input.voice, format: "mp3" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a text-to-speech reader. Read the user's message aloud exactly as written, word for word. Do not answer it, and do not add, omit or change anything. " +
+              DEFAULT_TTS_INSTRUCTIONS,
+          },
+          { role: "user", content: input.text },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 400);
+      if (res.status === 403 && /data_egress_denied/.test(body)) return { ok: false, status: 403, error: "data_egress_denied" };
+      return { ok: false, status: 502, error: "cloud_tts_failed" };
+    }
+    const v = await res.json() as { choices?: { message?: { audio?: { data?: string } } }[] };
+    const data = v.choices?.[0]?.message?.audio?.data;
+    if (!data) return { ok: false, status: 502, error: "cloud_tts_failed" };
+    const bytes = base64ToBytes(data);
+    if (!bytes.byteLength) return { ok: false, status: 502, error: "cloud_tts_failed" };
+    return { ok: true, bytes, contentType: "audio/mpeg", model: input.model };
+  } catch {
+    return { ok: false, status: 502, error: "cloud_tts_failed" };
+  }
+}
+
 export async function synthesizeOpenAiSpeech(input: {
   apiKey: string;
   text: string;
@@ -363,6 +413,7 @@ export async function synthesizeOpenAiSpeech(input: {
   socketFactory?: RealtimeSocketFactory;
   encodeMp3?: (pcm: Uint8Array) => Promise<Uint8Array>;
   timeoutMs?: number;
+  httpFallbackModel?: string;
 }): Promise<OpenAiSpeechResult> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const preferred = input.preferredModel ?? PREFERRED_TTS_MODEL;
@@ -408,7 +459,14 @@ export async function synthesizeOpenAiSpeech(input: {
     used = fallback;
     r = await attempt(fallback);
   }
-  if (!r.ok) return { ok: false, status: r.status, error: r.error || "cloud_tts_failed" };
+  if (!r.ok) {
+    const httpModel = (input.httpFallbackModel ?? HTTP_FALLBACK_TTS_MODEL).trim();
+    if (httpModel) {
+      const h = await chatAudioSpeak({ fetchImpl, apiKey: input.apiKey, text: input.text, voice: input.voice, model: httpModel });
+      if (h.ok) return h;
+    }
+    return { ok: false, status: r.status, error: r.error || "cloud_tts_failed" };
+  }
 
   try {
     const mp3 = await (input.encodeMp3 ?? pcmToMp3)(r.pcm);

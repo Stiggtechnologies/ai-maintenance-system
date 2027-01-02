@@ -43,6 +43,7 @@ const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 const TTS_VOICE = resolveTtsVoice(Deno.env.get("SYNC_TTS_VOICE"));
 // Model names: SYNC_TTS_MODEL / SYNC_TTS_FALLBACK_MODEL secrets override the defaults in sync-tts-core.
 // The Realtime socket authenticates with the WebSocket subprotocol (edge runtime compatible).
+// If Realtime speech fails, gpt-audio-1.5 chat audio output reads the text over HTTPS.
 const TTS_MODELS = resolveTtsModels({
   SYNC_TTS_MODEL: Deno.env.get("SYNC_TTS_MODEL"),
   SYNC_TTS_FALLBACK_MODEL: Deno.env.get("SYNC_TTS_FALLBACK_MODEL"),
